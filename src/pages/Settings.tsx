@@ -9,8 +9,9 @@ const defaultWorkingHours = Object.fromEntries(weekdays.map(day => [day, { start
 type WorkingHours = Record<string, { start: string; end: string }>
 
 function readWorkingHours(value: unknown): WorkingHours {
-  if (value === null || value === undefined) return defaultWorkingHours
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return defaultWorkingHours
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  if (Object.keys(value).length === 0) return defaultWorkingHours
   return Object.fromEntries(weekdays.map(day => {
     const hours = (value as Record<string, unknown>)[day]
     if (!hours || typeof hours !== 'object' || Array.isArray(hours)) return [day, { start: '', end: '' }]
@@ -20,6 +21,11 @@ function readWorkingHours(value: unknown): WorkingHours {
       end: typeof dayHours.end === 'string' ? dayHours.end : '',
     }]
   }))
+}
+
+function readNumericSetting(value: unknown, fallback: string): string {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return fallback
+  return String(value)
 }
 
 export function Settings() {
@@ -43,8 +49,11 @@ export function Settings() {
       try {
         const { data, error } = await supabase.from('profiles').select('*').limit(1).maybeSingle()
         if (error) throw error
-        if (!data) throw new Error('No profile row was found for this account.')
         if (!active) return
+        if (!data) {
+          setProfileId(null)
+          return
+        }
 
         const profile = data as {
           id: string
@@ -55,9 +64,9 @@ export function Settings() {
           working_hours_json: unknown
         }
         setProfileId(profile.id)
-        setPrompt(profile.reply_style_prompt ?? profile.estimator_system_prompt ?? defaultPrompt)
-        setMaxDiscount(String(profile.max_discount_percent ?? 15))
-        setExtensionDays(String(profile.default_extension_days ?? 2))
+        setPrompt(profile.reply_style_prompt?.trim() ? profile.reply_style_prompt : defaultPrompt)
+        setMaxDiscount(readNumericSetting(profile.max_discount_percent, '15'))
+        setExtensionDays(readNumericSetting(profile.default_extension_days, '2'))
         setWorkingHours(readWorkingHours(profile.working_hours_json))
       } catch (error) {
         if (active) setNotice({ type: 'error', text: error instanceof Error ? error.message : String(error) })
@@ -88,15 +97,30 @@ export function Settings() {
 
     setSaving(true)
     try {
-      const { data, error } = await supabase.from('profiles').update({
+      const settings = {
         reply_style_prompt: prompt,
         max_discount_percent: discountValue,
         default_extension_days: extensionValue,
         working_hours_json: workingHours,
         updated_at: new Date().toISOString(),
-      }).eq('id', profileId).select('id').maybeSingle()
-      if (error) throw error
-      if (!data) throw new Error('No profile row was updated. Check that this account can update its profile.')
+      }
+      let savedProfileId = profileId
+      if (profileId) {
+        const { data, error } = await supabase.from('profiles').update(settings)
+          .eq('id', profileId).select('id').maybeSingle()
+        if (error) throw error
+        if (!data) throw new Error('No profile row was updated. Check that this account can update its profile.')
+        savedProfileId = data.id
+      } else {
+        const { data: userData, error: userError } = await supabase.auth.getUser()
+        if (userError) throw userError
+        if (!userData.user) throw new Error('Sign in before creating a settings profile.')
+        const { data, error } = await supabase.from('profiles')
+          .insert({ id: userData.user.id, ...settings }).select('id').single()
+        if (error) throw error
+        savedProfileId = data.id
+      }
+      setProfileId(savedProfileId)
       setNotice({ type: 'success', text: 'Settings saved successfully.' })
     } catch (error) {
       setNotice({ type: 'error', text: error instanceof Error ? error.message : String(error) })
