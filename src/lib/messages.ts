@@ -12,8 +12,14 @@ export function getChannelKey(message: Message): string {
   return message.channel_key || 'whatsapp'
 }
 
+export function getChannelLabel(channelKey: string): string {
+  if (channelKey === 'whatsapp') return 'WhatsApp'
+  if (channelKey === 'whatsapp_business') return 'WA Business'
+  return channelKey
+}
+
 export function getConversationKey(message: Message): string {
-  if (message.contact_id) return `contact:${message.contact_id}`
+  if (message.contact_id) return `contact:${getChannelKey(message)}:${message.contact_id}`
   return `sender:${getChannelKey(message)}:${getSenderName(message)}`
 }
 

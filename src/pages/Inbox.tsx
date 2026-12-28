@@ -5,7 +5,7 @@ import { ChatComposer } from '../components/ChatComposer'
 import { useRealtimeDevices, useRealtimeMessages } from '../hooks/useRealtime'
 import { getDeviceId, isOnlinePhone } from '../lib/devices'
 import { supabase } from '../lib/supabase'
-import { formatMessageTime, getChannelKey, getConversationKey, getSenderName, groupConversations, isOutgoingMessage } from '../lib/messages'
+import { formatMessageTime, getChannelKey, getChannelLabel, getConversationKey, getSenderName, groupConversations, isOutgoingMessage } from '../lib/messages'
 import type { Message } from '../types/database'
 
 const demoMessages: Message[] = [
@@ -24,6 +24,12 @@ function getActor(message: Message) {
   return message.handled_by === 'ai' ? 'AI' : 'You'
 }
 
+function isNoiseMessage(message: Message) {
+  const senderName = message.sender_name?.trim().toLowerCase()
+  return ['you', 'whatsapp', 'whatsapp business'].includes(senderName ?? '')
+    || message.content.toLowerCase().includes('checking for new messages')
+}
+
 export function Inbox({ demo }: { demo: boolean }) {
   const liveMessages = useRealtimeMessages()
   const liveDevices = useRealtimeDevices()
@@ -37,7 +43,7 @@ export function Inbox({ demo }: { demo: boolean }) {
   const [sendError, setSendError] = useState('')
 
   const conversations = useMemo(() => {
-    const groups = groupConversations(messages)
+    const groups = groupConversations(messages.filter(message => !isNoiseMessage(message)))
     return groups.filter(conversation => {
       const latest = conversation[conversation.length - 1]
       const matchesFilter = filter === 'All'
@@ -147,7 +153,7 @@ export function Inbox({ demo }: { demo: boolean }) {
 
       const clearQuery = supabase.from('messages').update({ needs_attention: false })
       const { error: clearError } = selectedMessage.contact_id
-        ? await clearQuery.eq('contact_id', selectedMessage.contact_id)
+        ? await clearQuery.eq('contact_id', selectedMessage.contact_id).eq('channel_key', channelKey)
         : await clearQuery.eq('sender_name', senderName).eq('channel_key', channelKey)
       if (clearError) setSendError(`Reply queued, but attention flags were not cleared: ${clearError.message}`)
       await liveMessages.refresh()
@@ -180,7 +186,7 @@ export function Inbox({ demo }: { demo: boolean }) {
               <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-zinc-800 text-sm font-medium text-zinc-300">{getSenderName(latest).slice(0, 1).toUpperCase()}</div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2"><span className="truncate text-sm font-medium text-zinc-200">{getSenderName(latest)}</span><span className="shrink-0 text-[10px] text-zinc-600">{formatMessageTime(latest)}</span></div>
-                <div className="mt-1 flex items-center gap-2"><span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[9px] capitalize text-emerald-400">{getChannelKey(latest)}</span>{isNeedsAttention(conversation) && <span className="text-[9px] text-amber-400">Needs reply</span>}</div>
+                <div className="mt-1 flex items-center gap-2"><span className={`rounded border px-1.5 py-0.5 text-[9px] ${getChannelKey(latest) === 'whatsapp_business' ? 'border-violet-500/20 bg-violet-500/10 text-violet-300' : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-400'}`}>{getChannelLabel(getChannelKey(latest))}</span>{isNeedsAttention(conversation) && <span className="text-[9px] text-amber-400">Needs reply</span>}</div>
                 <p className="mt-1.5 truncate text-xs text-zinc-500">{latest.content || 'Attachment'}</p>
               </div>
             </button>
@@ -194,7 +200,7 @@ export function Inbox({ demo }: { demo: boolean }) {
           <header className="flex h-[72px] shrink-0 items-center border-b border-zinc-800 px-4">
             <button onClick={() => setShowList(true)} className="mr-3 grid h-9 w-9 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-800 lg:hidden" aria-label="Back to conversations"><ArrowLeft size={18} /></button>
             <div className="grid h-10 w-10 place-items-center rounded-full bg-zinc-800 text-sm font-medium">{getSenderName(selectedMessage).slice(0, 1).toUpperCase()}</div>
-            <div className="ml-3 min-w-0"><div className="truncate text-sm font-semibold text-zinc-100">{getSenderName(selectedMessage)}</div><div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-500"><span className="capitalize">{getChannelKey(selectedMessage)}</span>{selectedMessage.contacts?.contact_type && <><span>·</span><span className="capitalize">{selectedMessage.contacts.contact_type}</span></>}</div></div>
+            <div className="ml-3 min-w-0"><div className="truncate text-sm font-semibold text-zinc-100">{getSenderName(selectedMessage)}</div><div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-500"><span className={`rounded border px-1.5 py-0.5 text-[9px] ${getChannelKey(selectedMessage) === 'whatsapp_business' ? 'border-violet-500/20 bg-violet-500/10 text-violet-300' : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-400'}`}>{getChannelLabel(getChannelKey(selectedMessage))}</span>{selectedMessage.contacts?.contact_type && <><span>·</span><span className="capitalize">{selectedMessage.contacts.contact_type}</span></>}</div></div>
           </header>
           <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
             {selectedConversation?.map(message => {
