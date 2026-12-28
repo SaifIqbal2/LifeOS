@@ -84,10 +84,6 @@ export function Settings() {
       setNotice({ type: 'error', text: 'Supabase is not configured.' })
       return
     }
-    if (!profileId) {
-      setNotice({ type: 'error', text: 'Settings cannot be saved because the profile row is not loaded.' })
-      return
-    }
     const discountValue = Number(maxDiscount)
     const extensionValue = Number(extensionDays)
     if (!Number.isFinite(discountValue) || !Number.isFinite(extensionValue)) {
@@ -140,7 +136,7 @@ export function Settings() {
     <div className="max-w-4xl space-y-5">
       <header className="flex items-center justify-between">
         <div><h1 className="text-xl font-semibold">AI Brain &amp; Settings</h1><p className="mt-1 text-sm text-zinc-500">Control estimation, negotiation, schedule, and integrations.</p></div>
-        <button onClick={() => void save()} disabled={loading || saving || !profileId} className="flex h-9 items-center gap-2 rounded-lg bg-violet-600 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-50"><Save size={14}/>{saving ? 'Saving…' : 'Save changes'}</button>
+        <button onClick={() => void save()} disabled={loading || saving} className="flex h-9 items-center gap-2 rounded-lg bg-violet-600 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-50"><Save size={14}/>{saving ? 'Saving…' : 'Save changes'}</button>
       </header>
       {notice && <p role="status" className={`rounded-lg border px-3 py-2 text-xs ${notice.type === 'success' ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-300' : 'border-red-500/20 bg-red-500/10 text-red-300'}`}>{notice.text}</p>}
       {loading && <p className="text-xs text-zinc-500">Loading saved settings…</p>}
