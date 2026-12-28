@@ -10,7 +10,7 @@ export interface RealtimeResult<T> {
   refresh: () => Promise<void>
 }
 
-function useRealtimeTable<T>(table: string, orderBy?: string, fallbackOrderBy?: string): RealtimeResult<T> {
+function useRealtimeTable<T>(table: string, orderBy?: string, fallbackOrderBy?: string, realtime = true): RealtimeResult<T> {
   const [data, setData] = useState<T[]>([])
   const [loading, setLoading] = useState(Boolean(supabase))
   const [error, setError] = useState<string | null>(supabase ? null : 'Supabase is not configured.')
@@ -55,6 +55,7 @@ function useRealtimeTable<T>(table: string, orderBy?: string, fallbackOrderBy?: 
     const client = supabase
     if (!client) return
     void Promise.resolve().then(refresh)
+    if (!realtime) return
     const channel = client
       .channel(`lifeos-${table}-live`)
       .on('postgres_changes', { event: '*', schema: 'public', table }, () => { void refresh() })
@@ -64,7 +65,7 @@ function useRealtimeTable<T>(table: string, orderBy?: string, fallbackOrderBy?: 
         }
       })
     return () => { void client.removeChannel(channel) }
-  }, [refresh, table])
+  }, [realtime, refresh, table])
 
   return { data, loading, error, refresh }
 }
@@ -73,8 +74,8 @@ export function useRealtimeTasks() {
   return useRealtimeTable<Task>('tasks', 'task_number')
 }
 
-export function useRealtimeMessages() {
-  const result = useRealtimeTable<Message>('messages', 'timestamp', 'created_at')
+export function useRealtimeMessages(realtime = true) {
+  const result = useRealtimeTable<Message>('messages', 'timestamp', 'created_at', realtime)
   const contactIdsKey = useMemo(
     () => [...new Set(result.data.map(message => message.contact_id).filter((id): id is string => Boolean(id)))].join(','),
     [result.data],

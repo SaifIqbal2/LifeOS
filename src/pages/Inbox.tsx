@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Search } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { ChatComposer } from '../components/ChatComposer'
@@ -31,9 +31,19 @@ function isNoiseMessage(message: Message) {
 }
 
 export function Inbox({ demo }: { demo: boolean }) {
-  const liveMessages = useRealtimeMessages()
+  const liveMessages = useRealtimeMessages(false)
+  const refreshMessages = liveMessages.refresh
   const liveDevices = useRealtimeDevices()
-  const messages = demo ? demoMessages : liveMessages.data
+  const [realtimeMessages, setRealtimeMessages] = useState<Message[]>([])
+  const messages = useMemo(() => {
+    if (demo || realtimeMessages.length === 0) return demo ? demoMessages : liveMessages.data
+    const merged = new Map<string, Message>()
+    for (const message of liveMessages.data) merged.set(message.id, message)
+    for (const message of realtimeMessages) {
+      merged.set(message.id, { ...merged.get(message.id), ...message })
+    }
+    return [...merged.values()]
+  }, [demo, liveMessages.data, realtimeMessages])
   const [searchParams, setSearchParams] = useSearchParams()
   const [filter, setFilter] = useState('All')
   const [search, setSearch] = useState('')
@@ -41,6 +51,37 @@ export function Inbox({ demo }: { demo: boolean }) {
   const [showList, setShowList] = useState(!searchParams.has('conversation'))
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
+
+  useEffect(() => {
+    const client = supabase
+    if (!client || demo) return
+    let active = true
+    const applyMessage = (row: Message) => {
+      if (!row.id) return
+      setRealtimeMessages(previous => {
+        const index = previous.findIndex(message => message.id === row.id)
+        if (index < 0) return [...previous, row]
+        return previous.map((message, itemIndex) => itemIndex === index ? { ...message, ...row } : message)
+      })
+    }
+    const channel = client
+      .channel('lifeos-inbox-messages')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, payload => {
+        if (active) applyMessage(payload.new as Message)
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, payload => {
+        if (active) applyMessage(payload.new as Message)
+      })
+      .subscribe()
+    const poll = window.setInterval(() => {
+      if (active) void refreshMessages()
+    }, 5000)
+    return () => {
+      active = false
+      window.clearInterval(poll)
+      void client.removeChannel(channel)
+    }
+  }, [demo, refreshMessages])
 
   const conversations = useMemo(() => {
     const groups = groupConversations(messages.filter(message => !isNoiseMessage(message)))
