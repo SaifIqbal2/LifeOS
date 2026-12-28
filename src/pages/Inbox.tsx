@@ -38,6 +38,15 @@ function encodeBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
+async function getEdgeFunctionErrorMessage(error: { message: string; context?: unknown }): Promise<string> {
+  if (error.context instanceof Response) {
+    const body = await error.context.clone().json().catch(() => null) as { error?: unknown; message?: unknown } | null
+    if (typeof body?.error === 'string') return body.error
+    if (typeof body?.message === 'string') return body.message
+  }
+  return error.message
+}
+
 export function Inbox({ demo }: { demo: boolean }) {
   const liveMessages = useRealtimeMessages(false)
   const refreshMessages = liveMessages.refresh
@@ -253,7 +262,7 @@ export function Inbox({ demo }: { demo: boolean }) {
           message_type: 'voice',
         },
       })
-      if (error) throw error
+      if (error) throw new Error(await getEdgeFunctionErrorMessage(error))
       if (!data?.sent) throw new Error(data?.error ?? 'Voice note was not queued.')
       await liveMessages.refresh()
       return true
