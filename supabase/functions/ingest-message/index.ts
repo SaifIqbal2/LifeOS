@@ -11,9 +11,16 @@ Deno.serve(async (request) => {
     if (!token) return new Response(JSON.stringify({ error: 'Missing device token' }), { status: 401, headers: corsHeaders })
     const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
     const tokenHash = [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('')
-    const { data: device, error: deviceError } = await supabase.from('devices').select('*').eq('device_token_hash', tokenHash).maybeSingle()
-    if (deviceError || !device) return new Response(JSON.stringify({ error: 'Invalid device token' }), { status: 401, headers: corsHeaders })
-    const { error: statusError } = await supabase.from('devices').update({ status: 'online', last_seen_at: new Date().toISOString() }).eq('id', device.id)
+    const { data: devices, error: deviceError } = await supabase.from('devices').select('*')
+    if (deviceError) throw deviceError
+    const device = devices?.find((candidate: any) =>
+      candidate.device_token_hash === tokenHash || candidate.metadata?.device_token_hash === tokenHash,
+    )
+    if (!device) return new Response(JSON.stringify({ error: 'Invalid device token' }), { status: 401, headers: corsHeaders })
+    const deviceId = device.device_id ?? device.id
+    if (!deviceId) throw new Error('Registered device has no device_id or id')
+    const deviceIdColumn = device.device_id ? 'device_id' : 'id'
+    const { error: statusError } = await supabase.from('devices').update({ status: 'online', last_seen_at: new Date().toISOString() }).eq(deviceIdColumn, deviceId)
     if (statusError) throw statusError
 
     const body = await request.json()
@@ -32,7 +39,7 @@ Deno.serve(async (request) => {
     const inboundDirection = body.direction ?? 'in'
     const timestamp = new Date().toISOString()
     const { data: incomingMessage, error: messageError } = await supabase.from('messages').insert({
-      device_id: device.id,
+      device_id: deviceId,
       sender_name: senderName,
       channel_key: channelKey,
       content,
@@ -61,23 +68,23 @@ Deno.serve(async (request) => {
       if (confidence < 0.75 || !classified.reply) {
         const { error: attentionError } = await supabase.from('messages').update({ needs_attention: true }).eq('id', incomingMessage.id)
         if (attentionError) throw attentionError
-        const { error: notificationError } = await supabase.from('device_commands').insert({ device_id: device.id, command_type: 'watch_notify', payload: { title: 'Needs reply', sender_name: senderName, channel_key: channelKey, message: content }, status: 'pending' })
+        const { error: notificationError } = await supabase.from('device_commands').insert({ device_id: deviceId, command_type: 'watch_notify', payload: { title: 'Needs reply', sender_name: senderName, channel_key: channelKey, message: content }, status: 'pending' })
         if (notificationError) throw notificationError
         return new Response(JSON.stringify({ status: 'attention', confidence }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
       }
-      await sendReply(supabase, device.id, senderName, channelKey, inboundDirection, classified.reply, 'ai')
+      await sendReply(supabase, deviceId, senderName, channelKey, inboundDirection, classified.reply, 'ai')
       return new Response(JSON.stringify({ status: 'replied', reply: classified.reply }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
 
     if (contact.contact_type === 'client' || classified.classification === 'client') {
       if (classified.intent === 'brief' && classified.brief_paragraph) {
-        await sendReply(supabase, device.id, senderName, channelKey, inboundDirection, classified.brief_paragraph, 'ai')
+        await sendReply(supabase, deviceId, senderName, channelKey, inboundDirection, classified.brief_paragraph, 'ai')
       } else if (classified.intent === 'negotiation') {
         const discount = Math.min(settings?.max_discount_percent ?? 15, 15)
         const extensionDays = settings?.default_extension_days ?? 2
         const due = new Date(); due.setDate(due.getDate() + extensionDays)
         const reply = `I can offer a ${discount}% maximum discount and extend the delivery by ${extensionDays} days.`
-        await sendReply(supabase, device.id, senderName, channelKey, inboundDirection, reply, 'ai')
+        await sendReply(supabase, deviceId, senderName, channelKey, inboundDirection, reply, 'ai')
       } else if (classified.intent === 'confirmation') {
         const { data: maxTask } = await supabase.from('tasks').select('task_number').order('task_number', { ascending: false }).limit(1).maybeSingle()
         const taskNumber = (maxTask?.task_number ?? 455) + 1
@@ -90,15 +97,15 @@ Deno.serve(async (request) => {
         }).select('*').single()
         if (error) throw error
         await supabase.from('device_commands').insert([
-          { device_id: device.id, command_type: 'create_task_folder', payload: { task_number: taskNumber, path: task.local_folder_path }, status: 'pending' },
-          { device_id: device.id, command_type: 'download_task_files', payload: { task_id: task.id, task_number: taskNumber }, status: 'pending' },
+          { device_id: deviceId, command_type: 'create_task_folder', payload: { task_number: taskNumber, path: task.local_folder_path }, status: 'pending' },
+          { device_id: deviceId, command_type: 'download_task_files', payload: { task_id: task.id, task_number: taskNumber }, status: 'pending' },
         ])
         await scheduleTask(supabase, task)
         await supabase.functions.invoke('sync-budgetpro', { body: { action: 'create', task } })
-        await sendReply(supabase, device.id, senderName, channelKey, inboundDirection, 'Confirmed. Your task is added and the work folder is being prepared.', 'ai')
+        await sendReply(supabase, deviceId, senderName, channelKey, inboundDirection, 'Confirmed. Your task is added and the work folder is being prepared.', 'ai')
       } else {
         const reply = classified.reply ?? await callGemini(ownerPrompt, `Answer this client concisely, and only provide time/budget if it is an assignment: ${content}`)
-        await sendReply(supabase, device.id, senderName, channelKey, inboundDirection, reply, 'ai')
+        await sendReply(supabase, deviceId, senderName, channelKey, inboundDirection, reply, 'ai')
       }
       return new Response(JSON.stringify({ status: 'handled', intent: classified.intent }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }

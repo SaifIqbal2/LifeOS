@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getMessageTime } from '../lib/messages'
-import type { Contact, Device, Message, ScheduleBlock, Task } from '../types/database'
+import type { Contact, Device, DeviceCommand, Message, ScheduleBlock, Task } from '../types/database'
 
 export interface RealtimeResult<T> {
   data: T[]
@@ -117,6 +117,10 @@ export function useRealtimeMessages() {
 
 export function useRealtimeDevices() {
   return useRealtimeTable<Device>('devices', 'created_at')
+}
+
+export function useRealtimeDeviceCommands() {
+  return useRealtimeTable<DeviceCommand>('device_commands', 'created_at')
 }
 
 export function useRealtimeSchedule() {

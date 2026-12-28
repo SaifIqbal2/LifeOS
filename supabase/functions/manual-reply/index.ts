@@ -8,8 +8,15 @@ Deno.serve(async (request) => {
     if (!body.contact_id) return new Response(JSON.stringify({ error: 'contact_id is required' }), { status: 400 })
     const { data: contact, error: contactError } = await supabase.from('contacts').select('*').eq('id', body.contact_id).single()
     if (contactError) throw contactError
-    const { data: phone } = await supabase.from('devices').select('id').eq('device_type', 'phone').eq('status', 'online').limit(1).maybeSingle()
+    const { data: devices, error: devicesError } = await supabase.from('devices').select('*').eq('status', 'online')
+    if (devicesError) throw devicesError
+    const phone = devices?.find((device: any) =>
+      device.device_type === 'phone'
+      || (!device.device_type && Array.isArray(device.capabilities) && device.capabilities.includes('wa_reply')),
+    )
     if (!phone) return new Response(JSON.stringify({ error: 'No active phone device' }), { status: 409 })
+    const phoneId = phone.device_id ?? phone.id
+    if (!phoneId) throw new Error('Active phone has no device_id or id')
 
     let mediaUrl: string | null = null
     let messageType = body.message_type ?? 'text'
@@ -29,7 +36,8 @@ Deno.serve(async (request) => {
       media_url: mediaUrl, handled_by: 'manual', needs_attention: false, is_read: true,
     })
     const commandType = messageType === 'text' ? 'send_wa_text' : 'prompt_share_media'
-    await supabase.from('device_commands').insert({ device_id: phone.id, command_type: commandType, payload: { contact_id: contact.id, text: body.text, media_url: mediaUrl, file_name: body.file_name }, status: 'pending' })
+    const { error: commandError } = await supabase.from('device_commands').insert({ device_id: phoneId, command_type: commandType, payload: { contact_id: contact.id, text: body.text, media_url: mediaUrl, file_name: body.file_name }, status: 'pending' })
+    if (commandError) throw commandError
     await supabase.from('contacts').update({ auto_reply_enabled: false }).eq('id', contact.id)
     await supabase.from('messages').update({ needs_attention: false }).eq('contact_id', contact.id)
     return new Response(JSON.stringify({ sent: true, media_url: mediaUrl }), { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } })

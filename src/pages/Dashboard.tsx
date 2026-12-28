@@ -1,7 +1,8 @@
 import { AlertTriangle, ArrowUpRight, CalendarCheck, CalendarDays, Laptop, MonitorCheck, Smartphone, WalletCards, Watch } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertCard } from '../components/AlertCard'
-import { groupConversations, getChannelKey, getConversationKey, getMessageTime, getReplyStatus, getSenderName, isOutgoingMessage } from '../lib/messages'
+import { groupConversations, getChannelKey, getConversationKey, getMessageTime, getReplyStatus, getSenderName } from '../lib/messages'
+import { getDeviceName, getDeviceType } from '../lib/devices'
 import { useRealtimeDevices, useRealtimeMessages, useRealtimeSchedule, useRealtimeTasks } from '../hooks/useRealtime'
 import type { Message } from '../types/database'
 
@@ -35,10 +36,8 @@ const deviceSlots = [
   { type: 'iot', label: 'IoT device', icon: MonitorCheck },
 ]
 
-function messageNeedsReply(message: Message, conversation: Message[]): boolean {
-  if (message.needs_attention) return true
-  if (isOutgoingMessage(message)) return false
-  return !conversation.some(item => isOutgoingMessage(item) && Date.parse(getMessageTime(item) ?? '') > Date.parse(getMessageTime(message) ?? ''))
+function messageNeedsReply(message: Message): boolean {
+  return message.needs_attention === true
 }
 
 function formatTime(message: Message) {
@@ -70,9 +69,8 @@ export function Dashboard({ demo }: { demo: boolean }) {
   const devices = demo ? demoDevices : liveDevices.data
   const conversations = groupConversations(messages)
   const alerts = conversations
-    .map(conversation => ({ message: conversation[conversation.length - 1], conversation }))
-    .filter(({ message, conversation }) => messageNeedsReply(message, conversation))
-    .map(({ message }) => message)
+    .map(conversation => conversation[conversation.length - 1])
+    .filter(messageNeedsReply)
   const navigate = useNavigate()
   const { label: dateLabel, today } = getDashboardDate()
   const cards = [
@@ -141,9 +139,9 @@ export function Dashboard({ demo }: { demo: boolean }) {
       <section className="rounded-2xl border border-zinc-800/90 bg-zinc-900/35 p-5">
         <div className="mb-4 flex items-center justify-between"><div><h2 className="text-base font-semibold text-zinc-100">Connected devices</h2><p className="mt-1 text-xs text-zinc-500">Your device network at a glance</p></div><Link to="/devices" className="flex items-center gap-1 text-xs font-medium text-violet-300 hover:text-violet-200">Manage devices <ArrowUpRight size={14} /></Link></div>
         {!demo && liveDevices.error ? <p className="rounded-lg bg-red-500/10 p-3 text-xs text-red-300">{liveDevices.error}</p> : !demo && liveDevices.loading ? <p className="py-4 text-sm text-zinc-500">Loading devices…</p> : <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{deviceSlots.map(slot => {
-          const device = devices.find(item => item.device_type === slot.type)
+          const device = devices.find(item => getDeviceType(item) === slot.type)
           const online = device?.status === 'online'
-          return <div key={slot.type} className="flex items-center gap-3 rounded-xl border border-zinc-800/80 bg-zinc-950/40 p-3.5"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-zinc-800/80 text-zinc-400"><slot.icon size={18} /></div><div className="min-w-0"><div className="truncate text-sm font-medium text-zinc-200">{device?.name ?? slot.label}</div><div className={`mt-1 flex items-center gap-1.5 text-xs ${online ? 'text-emerald-400' : 'text-zinc-600'}`}><span className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-emerald-400' : 'bg-zinc-600'}`} />{online ? 'Online' : device ? 'Offline' : 'Not connected'}</div></div></div>
+          return <div key={slot.type} className="flex items-center gap-3 rounded-xl border border-zinc-800/80 bg-zinc-950/40 p-3.5"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-zinc-800/80 text-zinc-400"><slot.icon size={18} /></div><div className="min-w-0"><div className="truncate text-sm font-medium text-zinc-200">{device ? getDeviceName(device) : slot.label}</div><div className={`mt-1 flex items-center gap-1.5 text-xs ${online ? 'text-emerald-400' : 'text-zinc-600'}`}><span className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-emerald-400' : 'bg-zinc-600'}`} />{online ? 'Online' : device ? 'Offline' : 'Not connected'}</div></div></div>
         })}</div>}
       </section>
     </div>

@@ -3,6 +3,7 @@ import { ArrowLeft, Search } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { ChatComposer } from '../components/ChatComposer'
 import { useRealtimeDevices, useRealtimeMessages } from '../hooks/useRealtime'
+import { getDeviceId, isOnlinePhone } from '../lib/devices'
 import { supabase } from '../lib/supabase'
 import { formatMessageTime, getChannelKey, getConversationKey, getSenderName, groupConversations, isOutgoingMessage } from '../lib/messages'
 import type { Message } from '../types/database'
@@ -15,8 +16,7 @@ const demoMessages: Message[] = [
 
 function isNeedsAttention(conversation: Message[]) {
   const latest = conversation[conversation.length - 1]
-  if (latest.needs_attention) return true
-  return !isOutgoingMessage(latest)
+  return latest.needs_attention === true
 }
 
 function getActor(message: Message) {
@@ -90,65 +90,74 @@ export function Inbox({ demo }: { demo: boolean }) {
       setSendError(liveDevices.error)
       return false
     }
-    const phone = liveDevices.data.find(device => device.device_type === 'phone' && device.status === 'online')
-    if (!phone) {
+    const activePhone = liveDevices.data.find(isOnlinePhone)
+    if (!activePhone) {
       setSendError('No active phone device is online.')
+      return false
+    }
+    const activePhoneId = getDeviceId(activePhone)
+    if (!activePhoneId) {
+      setSendError('The active phone has no device_id or id.')
       return false
     }
 
     setSending(true)
-    const senderName = getSenderName(selectedMessage)
-    const channelKey = getChannelKey(selectedMessage)
-    const timestamp = new Date().toISOString()
-    const hasColumn = (column: keyof Message) => Object.prototype.hasOwnProperty.call(selectedMessage, column)
-    const outgoingMessage: Record<string, unknown> = {
-      channel_key: channelKey,
-      content: text,
-      message_type: 'text',
-      handled_by: 'manual',
-      needs_attention: false,
-    }
-    if (hasColumn('device_id')) outgoingMessage.device_id = phone.id
-    if (hasColumn('sender_name')) outgoingMessage.sender_name = senderName
-    if (hasColumn('contact_id') && selectedMessage.contact_id) outgoingMessage.contact_id = selectedMessage.contact_id
-    if (hasColumn('is_group')) outgoingMessage.is_group = Boolean(selectedMessage.is_group)
-    if (hasColumn('timestamp')) outgoingMessage.timestamp = timestamp
-    if (hasColumn('created_at')) outgoingMessage.created_at = timestamp
-    if (hasColumn('direction')) {
-      const direction = selectedMessage.direction?.toLowerCase()
-      outgoingMessage.direction = direction === 'inbound' ? 'outbound'
-        : direction === 'incoming' ? 'outgoing'
-          : direction === 'received' ? 'sent'
-            : 'out'
-    }
-    const { error: messageError } = await supabase.from('messages').insert(outgoingMessage)
-    if (messageError) {
-      setSendError(messageError.message)
-      setSending(false)
-      return false
-    }
+    try {
+      const senderName = getSenderName(selectedMessage)
+      const channelKey = getChannelKey(selectedMessage)
+      const timestamp = new Date().toISOString()
+      const hasColumn = (column: keyof Message) => Object.prototype.hasOwnProperty.call(selectedMessage, column)
+      const outgoingMessage: Record<string, unknown> = {
+        channel_key: channelKey,
+        content: text,
+        message_type: 'text',
+        handled_by: 'manual',
+        needs_attention: false,
+      }
+      if (hasColumn('device_id')) outgoingMessage.device_id = activePhoneId
+      if (hasColumn('sender_name')) outgoingMessage.sender_name = senderName
+      if (hasColumn('contact_id') && selectedMessage.contact_id) outgoingMessage.contact_id = selectedMessage.contact_id
+      if (hasColumn('is_group')) outgoingMessage.is_group = Boolean(selectedMessage.is_group)
+      if (hasColumn('timestamp')) outgoingMessage.timestamp = timestamp
+      if (hasColumn('created_at')) outgoingMessage.created_at = timestamp
+      if (hasColumn('direction')) {
+        const direction = selectedMessage.direction?.toLowerCase()
+        outgoingMessage.direction = direction === 'inbound' ? 'outbound'
+          : direction === 'incoming' ? 'outgoing'
+            : direction === 'received' ? 'sent'
+              : 'out'
+      }
+      const { error: messageError } = await supabase.from('messages').insert(outgoingMessage)
+      if (messageError) {
+        setSendError(messageError.message)
+        return false
+      }
 
-    const { error: commandError } = await supabase.from('device_commands').insert({
-      device_id: phone.id,
-      command_type: 'send_wa_text',
-      payload: { sender_name: senderName, channel_key: channelKey, text },
-      status: 'pending',
-    })
-    if (commandError) {
-      setSendError(`Message saved, but device command was not queued: ${commandError.message}`)
+      const { error: commandError } = await supabase.from('device_commands').insert({
+        device_id: activePhoneId,
+        command_type: 'send_wa_text',
+        payload: { sender_name: senderName, channel_key: channelKey, text },
+        status: 'pending',
+      })
+      if (commandError) {
+        setSendError(`Message saved, but device command was not queued: ${commandError.message}`)
+        await liveMessages.refresh()
+        return false
+      }
+
+      const clearQuery = supabase.from('messages').update({ needs_attention: false })
+      const { error: clearError } = selectedMessage.contact_id
+        ? await clearQuery.eq('contact_id', selectedMessage.contact_id)
+        : await clearQuery.eq('sender_name', senderName).eq('channel_key', channelKey)
+      if (clearError) setSendError(`Reply queued, but attention flags were not cleared: ${clearError.message}`)
       await liveMessages.refresh()
-      setSending(false)
+      return true
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : String(error))
       return false
+    } finally {
+      setSending(false)
     }
-
-    const clearQuery = supabase.from('messages').update({ needs_attention: false })
-    const { error: clearError } = selectedMessage.contact_id
-      ? await clearQuery.eq('contact_id', selectedMessage.contact_id)
-      : await clearQuery.eq('sender_name', senderName).eq('channel_key', channelKey)
-    if (clearError) setSendError(`Reply queued, but attention flags were not cleared: ${clearError.message}`)
-    await liveMessages.refresh()
-    setSending(false)
-    return true
   }
 
   return (

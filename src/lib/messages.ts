@@ -37,7 +37,7 @@ export function groupConversations(messages: Message[]): Message[][] {
 }
 
 export function getReplyStatus(message: Message): 'AI Replied' | 'Needs Reply' | 'Manual' {
-  if (message.needs_attention || !isOutgoingMessage(message)) return 'Needs Reply'
+  if (message.needs_attention === true) return 'Needs Reply'
   if (message.handled_by === 'ai') return 'AI Replied'
   return 'Manual'
 }

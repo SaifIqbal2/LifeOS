@@ -15,15 +15,16 @@ export interface Profile {
 }
 
 export interface Device {
-  id: string
-  name: string
-  device_type: 'phone' | 'laptop' | 'watch' | 'iot' | 'other'
-  capabilities: Json
-  status: 'online' | 'offline'
-  last_seen_at: string | null
-  device_token_hash: string | null
-  metadata: Json
-  created_at: string
+  id?: string
+  device_id?: string | null
+  name?: string | null
+  device_type?: string | null
+  capabilities?: Json
+  status?: 'online' | 'offline' | string | null
+  last_seen_at?: string | null
+  device_token_hash?: string | null
+  metadata?: Json
+  created_at?: string
 }
 
 export interface DeviceCommand {
@@ -33,8 +34,9 @@ export interface DeviceCommand {
   payload: Json
   status: 'pending' | 'sent' | 'executed' | 'failed'
   result: Json
+  error_message?: string | null
   created_at: string
-  updated_at: string
+  updated_at?: string
 }
 
 export interface Channel { id: string; key: string; label: string; is_enabled: boolean; config: Json }

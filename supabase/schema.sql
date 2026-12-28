@@ -16,6 +16,7 @@ create table if not exists public.profiles (
 
 create table if not exists public.devices (
   id uuid primary key default gen_random_uuid(),
+  device_id uuid not null unique default gen_random_uuid(),
   name text not null,
   device_type text not null check (device_type in ('phone','laptop','watch','iot','other')),
   capabilities jsonb not null default '[]'::jsonb,
@@ -28,7 +29,7 @@ create table if not exists public.devices (
 
 create table if not exists public.device_commands (
   id uuid primary key default gen_random_uuid(),
-  device_id uuid not null references public.devices(id) on delete cascade,
+  device_id uuid not null references public.devices(device_id) on delete cascade,
   command_type text not null,
   payload jsonb not null default '{}'::jsonb,
   status text not null default 'pending' check (status in ('pending','sent','executed','failed')),
@@ -59,7 +60,7 @@ create table if not exists public.contacts (
 
 create table if not exists public.messages (
   id uuid primary key default gen_random_uuid(),
-  device_id uuid references public.devices(id) on delete set null,
+  device_id uuid references public.devices(device_id) on delete set null,
   contact_id uuid references public.contacts(id) on delete set null,
   sender_name text not null default '',
   channel_key text not null references public.channels(key),

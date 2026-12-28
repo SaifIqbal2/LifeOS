@@ -25,7 +25,7 @@ supabase functions deploy manual-reply
 supabase functions deploy sync-budgetpro
 ```
 
-Phone and laptop integrations send the registered device token in `x-device-token`. The token is hashed and cannot be recovered after registration.
+Register devices from **Devices & Apps** and save the one-time token when it is shown. Phone and laptop integrations send it in `x-device-token`; only its SHA-256 hash is stored in device metadata.
 
 ## 2. Frontend setup
 
