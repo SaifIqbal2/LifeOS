@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Search } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { ChatComposer } from '../components/ChatComposer'
 import { useRealtimeDevices, useRealtimeMessages } from '../hooks/useRealtime'
+import { getDeviceId, isOnlinePhone } from '../lib/devices'
 import { supabase } from '../lib/supabase'
-import { formatMessageTime, getChannelKey, getConversationKey, getSenderName, groupConversations, isOutgoingMessage } from '../lib/messages'
+import { formatMessageTime, getChannelKey, getChannelLabel, getConversationKey, getSenderName, groupConversations, isOutgoingMessage } from '../lib/messages'
 import type { Message } from '../types/database'
 
 const demoMessages: Message[] = [
@@ -15,8 +16,7 @@ const demoMessages: Message[] = [
 
 function isNeedsAttention(conversation: Message[]) {
   const latest = conversation[conversation.length - 1]
-  if (latest.needs_attention) return true
-  return !isOutgoingMessage(latest)
+  return latest.needs_attention === true
 }
 
 function getActor(message: Message) {
@@ -24,10 +24,26 @@ function getActor(message: Message) {
   return message.handled_by === 'ai' ? 'AI' : 'You'
 }
 
+function isNoiseMessage(message: Message) {
+  const senderName = message.sender_name?.trim().toLowerCase()
+  return ['you', 'whatsapp', 'whatsapp business'].includes(senderName ?? '')
+    || message.content.toLowerCase().includes('checking for new messages')
+}
+
 export function Inbox({ demo }: { demo: boolean }) {
-  const liveMessages = useRealtimeMessages()
+  const liveMessages = useRealtimeMessages(false)
+  const refreshMessages = liveMessages.refresh
   const liveDevices = useRealtimeDevices()
-  const messages = demo ? demoMessages : liveMessages.data
+  const [realtimeMessages, setRealtimeMessages] = useState<Message[]>([])
+  const messages = useMemo(() => {
+    if (demo || realtimeMessages.length === 0) return demo ? demoMessages : liveMessages.data
+    const merged = new Map<string, Message>()
+    for (const message of liveMessages.data) merged.set(message.id, message)
+    for (const message of realtimeMessages) {
+      merged.set(message.id, { ...merged.get(message.id), ...message })
+    }
+    return [...merged.values()]
+  }, [demo, liveMessages.data, realtimeMessages])
   const [searchParams, setSearchParams] = useSearchParams()
   const [filter, setFilter] = useState('All')
   const [search, setSearch] = useState('')
@@ -36,8 +52,39 @@ export function Inbox({ demo }: { demo: boolean }) {
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
 
+  useEffect(() => {
+    const client = supabase
+    if (!client || demo) return
+    let active = true
+    const applyMessage = (row: Message) => {
+      if (!row.id) return
+      setRealtimeMessages(previous => {
+        const index = previous.findIndex(message => message.id === row.id)
+        if (index < 0) return [...previous, row]
+        return previous.map((message, itemIndex) => itemIndex === index ? { ...message, ...row } : message)
+      })
+    }
+    const channel = client
+      .channel('lifeos-inbox-messages')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, payload => {
+        if (active) applyMessage(payload.new as Message)
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, payload => {
+        if (active) applyMessage(payload.new as Message)
+      })
+      .subscribe()
+    const poll = window.setInterval(() => {
+      if (active) void refreshMessages()
+    }, 5000)
+    return () => {
+      active = false
+      window.clearInterval(poll)
+      void client.removeChannel(channel)
+    }
+  }, [demo, refreshMessages])
+
   const conversations = useMemo(() => {
-    const groups = groupConversations(messages)
+    const groups = groupConversations(messages.filter(message => !isNoiseMessage(message)))
     return groups.filter(conversation => {
       const latest = conversation[conversation.length - 1]
       const matchesFilter = filter === 'All'
@@ -90,65 +137,74 @@ export function Inbox({ demo }: { demo: boolean }) {
       setSendError(liveDevices.error)
       return false
     }
-    const phone = liveDevices.data.find(device => device.device_type === 'phone' && device.status === 'online')
-    if (!phone) {
+    const activePhone = liveDevices.data.find(isOnlinePhone)
+    if (!activePhone) {
       setSendError('No active phone device is online.')
+      return false
+    }
+    const activePhoneId = getDeviceId(activePhone)
+    if (!activePhoneId) {
+      setSendError('The active phone has no device_id or id.')
       return false
     }
 
     setSending(true)
-    const senderName = getSenderName(selectedMessage)
-    const channelKey = getChannelKey(selectedMessage)
-    const timestamp = new Date().toISOString()
-    const hasColumn = (column: keyof Message) => Object.prototype.hasOwnProperty.call(selectedMessage, column)
-    const outgoingMessage: Record<string, unknown> = {
-      channel_key: channelKey,
-      content: text,
-      message_type: 'text',
-      handled_by: 'manual',
-      needs_attention: false,
-    }
-    if (hasColumn('device_id')) outgoingMessage.device_id = phone.id
-    if (hasColumn('sender_name')) outgoingMessage.sender_name = senderName
-    if (hasColumn('contact_id') && selectedMessage.contact_id) outgoingMessage.contact_id = selectedMessage.contact_id
-    if (hasColumn('is_group')) outgoingMessage.is_group = Boolean(selectedMessage.is_group)
-    if (hasColumn('timestamp')) outgoingMessage.timestamp = timestamp
-    if (hasColumn('created_at')) outgoingMessage.created_at = timestamp
-    if (hasColumn('direction')) {
-      const direction = selectedMessage.direction?.toLowerCase()
-      outgoingMessage.direction = direction === 'inbound' ? 'outbound'
-        : direction === 'incoming' ? 'outgoing'
-          : direction === 'received' ? 'sent'
-            : 'out'
-    }
-    const { error: messageError } = await supabase.from('messages').insert(outgoingMessage)
-    if (messageError) {
-      setSendError(messageError.message)
-      setSending(false)
-      return false
-    }
+    try {
+      const senderName = getSenderName(selectedMessage)
+      const channelKey = getChannelKey(selectedMessage)
+      const timestamp = new Date().toISOString()
+      const hasColumn = (column: keyof Message) => Object.prototype.hasOwnProperty.call(selectedMessage, column)
+      const outgoingMessage: Record<string, unknown> = {
+        channel_key: channelKey,
+        content: text,
+        message_type: 'text',
+        handled_by: 'manual',
+        needs_attention: false,
+      }
+      if (hasColumn('device_id')) outgoingMessage.device_id = activePhoneId
+      if (hasColumn('sender_name')) outgoingMessage.sender_name = senderName
+      if (hasColumn('contact_id') && selectedMessage.contact_id) outgoingMessage.contact_id = selectedMessage.contact_id
+      if (hasColumn('is_group')) outgoingMessage.is_group = Boolean(selectedMessage.is_group)
+      if (hasColumn('timestamp')) outgoingMessage.timestamp = timestamp
+      if (hasColumn('created_at')) outgoingMessage.created_at = timestamp
+      if (hasColumn('direction')) {
+        const direction = selectedMessage.direction?.toLowerCase()
+        outgoingMessage.direction = direction === 'inbound' ? 'outbound'
+          : direction === 'incoming' ? 'outgoing'
+            : direction === 'received' ? 'sent'
+              : 'out'
+      }
+      const { error: messageError } = await supabase.from('messages').insert(outgoingMessage)
+      if (messageError) {
+        setSendError(messageError.message)
+        return false
+      }
 
-    const { error: commandError } = await supabase.from('device_commands').insert({
-      device_id: phone.id,
-      command_type: 'send_wa_text',
-      payload: { sender_name: senderName, channel_key: channelKey, text },
-      status: 'pending',
-    })
-    if (commandError) {
-      setSendError(`Message saved, but device command was not queued: ${commandError.message}`)
+      const { error: commandError } = await supabase.from('device_commands').insert({
+        device_id: activePhoneId,
+        command_type: 'send_wa_text',
+        payload: { sender_name: senderName, channel_key: channelKey, text },
+        status: 'pending',
+      })
+      if (commandError) {
+        setSendError(`Message saved, but device command was not queued: ${commandError.message}`)
+        await liveMessages.refresh()
+        return false
+      }
+
+      const clearQuery = supabase.from('messages').update({ needs_attention: false })
+      const { error: clearError } = selectedMessage.contact_id
+        ? await clearQuery.eq('contact_id', selectedMessage.contact_id).eq('channel_key', channelKey)
+        : await clearQuery.eq('sender_name', senderName).eq('channel_key', channelKey)
+      if (clearError) setSendError(`Reply queued, but attention flags were not cleared: ${clearError.message}`)
       await liveMessages.refresh()
-      setSending(false)
+      return true
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : String(error))
       return false
+    } finally {
+      setSending(false)
     }
-
-    const clearQuery = supabase.from('messages').update({ needs_attention: false })
-    const { error: clearError } = selectedMessage.contact_id
-      ? await clearQuery.eq('contact_id', selectedMessage.contact_id)
-      : await clearQuery.eq('sender_name', senderName).eq('channel_key', channelKey)
-    if (clearError) setSendError(`Reply queued, but attention flags were not cleared: ${clearError.message}`)
-    await liveMessages.refresh()
-    setSending(false)
-    return true
   }
 
   return (
@@ -171,7 +227,7 @@ export function Inbox({ demo }: { demo: boolean }) {
               <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-zinc-800 text-sm font-medium text-zinc-300">{getSenderName(latest).slice(0, 1).toUpperCase()}</div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2"><span className="truncate text-sm font-medium text-zinc-200">{getSenderName(latest)}</span><span className="shrink-0 text-[10px] text-zinc-600">{formatMessageTime(latest)}</span></div>
-                <div className="mt-1 flex items-center gap-2"><span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[9px] capitalize text-emerald-400">{getChannelKey(latest)}</span>{isNeedsAttention(conversation) && <span className="text-[9px] text-amber-400">Needs reply</span>}</div>
+                <div className="mt-1 flex items-center gap-2"><span className={`rounded border px-1.5 py-0.5 text-[9px] ${getChannelKey(latest) === 'whatsapp_business' ? 'border-violet-500/20 bg-violet-500/10 text-violet-300' : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-400'}`}>{getChannelLabel(getChannelKey(latest))}</span>{isNeedsAttention(conversation) && <span className="text-[9px] text-amber-400">Needs reply</span>}</div>
                 <p className="mt-1.5 truncate text-xs text-zinc-500">{latest.content || 'Attachment'}</p>
               </div>
             </button>
@@ -185,7 +241,7 @@ export function Inbox({ demo }: { demo: boolean }) {
           <header className="flex h-[72px] shrink-0 items-center border-b border-zinc-800 px-4">
             <button onClick={() => setShowList(true)} className="mr-3 grid h-9 w-9 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-800 lg:hidden" aria-label="Back to conversations"><ArrowLeft size={18} /></button>
             <div className="grid h-10 w-10 place-items-center rounded-full bg-zinc-800 text-sm font-medium">{getSenderName(selectedMessage).slice(0, 1).toUpperCase()}</div>
-            <div className="ml-3 min-w-0"><div className="truncate text-sm font-semibold text-zinc-100">{getSenderName(selectedMessage)}</div><div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-500"><span className="capitalize">{getChannelKey(selectedMessage)}</span>{selectedMessage.contacts?.contact_type && <><span>·</span><span className="capitalize">{selectedMessage.contacts.contact_type}</span></>}</div></div>
+            <div className="ml-3 min-w-0"><div className="truncate text-sm font-semibold text-zinc-100">{getSenderName(selectedMessage)}</div><div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-500"><span className={`rounded border px-1.5 py-0.5 text-[9px] ${getChannelKey(selectedMessage) === 'whatsapp_business' ? 'border-violet-500/20 bg-violet-500/10 text-violet-300' : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-400'}`}>{getChannelLabel(getChannelKey(selectedMessage))}</span>{selectedMessage.contacts?.contact_type && <><span>·</span><span className="capitalize">{selectedMessage.contacts.contact_type}</span></>}</div></div>
           </header>
           <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
             {selectedConversation?.map(message => {
