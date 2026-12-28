@@ -6,6 +6,7 @@ LifeOS is a React/Vite/TypeScript dashboard backed by a standalone Supabase proj
 
 1. Create a new standalone Supabase project.
 2. Open **SQL Editor**, paste `supabase/schema.sql`, and run it.
+   For an existing project whose `messages` table already exists, also run `supabase/migrations/20261228_add_message_reply_tracking.sql`. This adds the `handled_by` and `needs_attention` fields needed to identify AI/manual replies and clear reply alerts. Existing historical messages are left as `system` because their author cannot be reliably inferred.
 3. Create the first authenticated user in **Authentication > Users**.
 4. Set Edge Function secrets:
 

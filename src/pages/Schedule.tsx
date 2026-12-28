@@ -15,7 +15,9 @@ export function Schedule({ demo }: { demo: boolean }) {
       <div className="overflow-x-auto rounded-xl border border-zinc-800"><div className="min-w-[760px]"><div className="grid grid-cols-8 border-b border-zinc-800">{['Time',...days].map(d=><div key={d} className="border-r border-zinc-800 px-3 py-3 text-center text-xs text-zinc-500 last:border-r-0">{d}</div>)}</div>
         {['08:00','10:00','12:00','14:00','16:00','18:00','20:00'].map((time,row)=><div key={time} className="grid min-h-20 grid-cols-8 border-b border-zinc-800 last:border-b-0"><div className="border-r border-zinc-800 px-3 py-3 text-xs text-zinc-600">{time}</div>{days.map((day,col)=>{const item=(row+col)%4===1?items[(row+col)%items.length]:row===2&&col===3?'Lunch':null;return <div key={day} className="border-r border-zinc-800 p-1.5 last:border-r-0">{item&&<div className={`h-full rounded-lg p-2 text-[10px] ${item.includes('Task')?'bg-violet-500/15 text-violet-300':'bg-zinc-800/70 text-zinc-400'}`}>{item}</div>}</div>})}</div>)}
       </div></div>
-      {!demo&&live.length===0&&<p className="text-xs text-zinc-600">Schedule updates will appear here in real time.</p>}
+      {!demo&&live.error&&<p role="alert" className="rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-300">{live.error}</p>}
+      {!demo&&live.loading&&live.data.length===0&&<p className="text-xs text-zinc-500">Loading schedule…</p>}
+      {!demo&&!live.loading&&!live.error&&live.data.length===0&&<p className="text-xs text-zinc-600">Schedule updates will appear here in real time.</p>}
     </div>
   )
 }

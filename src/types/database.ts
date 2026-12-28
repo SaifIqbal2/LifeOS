@@ -50,18 +50,22 @@ export interface Contact {
 }
 export interface Message {
   id: string
-  contact_id: string
+  contact_id?: string | null
+  device_id?: string | null
+  sender_name?: string | null
   channel_key: string
-  direction: 'in' | 'out'
+  direction?: string | null
   message_type: 'text' | 'voice' | 'document' | 'image'
   content: string
   media_url: string | null
-  handled_by: 'ai' | 'manual' | 'system'
+  handled_by?: 'ai' | 'manual' | 'system' | null
   confidence_score: number | null
-  needs_attention: boolean
-  is_read: boolean
-  metadata: Json
-  created_at: string
+  needs_attention?: boolean | null
+  is_read?: boolean | null
+  metadata?: Json
+  is_group?: boolean
+  timestamp?: string | null
+  created_at?: string | null
   contacts?: Contact
 }
 export interface Task {

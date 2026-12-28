@@ -59,17 +59,21 @@ create table if not exists public.contacts (
 
 create table if not exists public.messages (
   id uuid primary key default gen_random_uuid(),
-  contact_id uuid not null references public.contacts(id) on delete cascade,
+  device_id uuid references public.devices(id) on delete set null,
+  contact_id uuid references public.contacts(id) on delete set null,
+  sender_name text not null default '',
   channel_key text not null references public.channels(key),
-  direction text not null check (direction in ('in','out')),
+  direction text not null check (direction in ('in','out','inbound','outbound','incoming','outgoing','sent')),
   message_type text not null default 'text' check (message_type in ('text','voice','document','image')),
   content text not null default '',
+  is_group boolean not null default false,
   media_url text,
   handled_by text not null default 'system' check (handled_by in ('ai','manual','system')),
   confidence_score numeric(4,3),
   needs_attention boolean not null default false,
   is_read boolean not null default false,
   metadata jsonb not null default '{}'::jsonb,
+  timestamp timestamptz not null default now(),
   created_at timestamptz not null default now()
 );
 

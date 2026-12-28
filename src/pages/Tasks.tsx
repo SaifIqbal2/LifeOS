@@ -13,14 +13,17 @@ const demoTasks = [
 export function Tasks({ demo }: { demo: boolean }) {
   const live=useRealtimeTasks(); const [filter,setFilter]=useState('all')
   const [tasks,setTasks]=useState<Task[]>(demoTasks)
-  const source=demo?tasks:live
+  const source=demo?tasks:live.data
   const filtered=source.filter(t=>filter==='all'||t.status===filter)
   const update=(task:typeof source[number],status:'completed'|'paid')=>{ if(demo) setTasks(v=>v.map(t=>t.id===task.id?{...t,status}:t)) }
   return (
     <div className="space-y-4"><header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">Tasks & Workboard</h1><p className="mt-1 text-sm text-zinc-500">{source.length} tasks across your workspace</p></div><button className="flex h-9 items-center gap-2 rounded-lg border border-zinc-800 px-3 text-xs text-zinc-400 hover:bg-zinc-900"><Paperclip size={14}/> Attach files</button></header>
+      {!demo&&live.error&&<p role="alert" className="rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-300">{live.error}</p>}
+      {!demo&&live.loading&&source.length===0&&<p className="text-sm text-zinc-500">Loading tasks…</p>}
       <div className="flex flex-wrap gap-2">{['all','negotiating','received','in_progress','completed','paid'].map(f=><button key={f} onClick={()=>setFilter(f)} className={`rounded-full px-3 py-1.5 text-xs ${filter===f?'bg-violet-600 text-white':'border border-zinc-800 text-zinc-500'}`}>{f.replace('_',' ')}</button>)}</div>
       <div className="relative max-w-md"><Search size={14} className="absolute left-3 top-3 text-zinc-600"/><input placeholder="Search task or client" className="h-9 w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-9 pr-3 text-xs outline-none"/></div>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{filtered.map(t=><TaskCard key={t.id} task={t} onDone={v=>update(v,'completed')} onPaid={v=>update(v,'paid')}/>)}</div>
+      {!demo&&!live.loading&&!live.error&&filtered.length===0&&<p className="rounded-xl border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-500">No tasks match this filter.</p>}
     </div>
   )
 }

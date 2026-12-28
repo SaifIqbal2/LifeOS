@@ -1,34 +1,203 @@
 import { useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
+import { ArrowLeft, Search } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import { ChatComposer } from '../components/ChatComposer'
-import { useRealtimeMessages } from '../hooks/useRealtime'
+import { useRealtimeDevices, useRealtimeMessages } from '../hooks/useRealtime'
+import { supabase } from '../lib/supabase'
+import { formatMessageTime, getChannelKey, getConversationKey, getSenderName, groupConversations, isOutgoingMessage } from '../lib/messages'
+import type { Message } from '../types/database'
 
-const demoMessages = [
-  { id:'1', contact_id:'c1', channel_key:'whatsapp', direction:'in' as const, message_type:'text' as const, content:'Can you share a quote for a 5-page portfolio website?', media_url:null, handled_by:'ai' as const, confidence_score:0.91, needs_attention:false,is_read:true,metadata:{},created_at:'2026-12-28T10:20:00Z',contacts:{id:'c1',name:'Ayesha Studio',handle:'+92 300 1234567',channel_key:'whatsapp',contact_type:'client' as const,notes:null,auto_reply_enabled:true,created_at:''}},
-  { id:'2', contact_id:'c2', channel_key:'whatsapp', direction:'in' as const, message_type:'text' as const, content:'Can you make a small change after delivery?', media_url:null, handled_by:'system' as const, confidence_score:0.42, needs_attention:true,is_read:false,metadata:{},created_at:'2026-12-28T11:05:00Z',contacts:{id:'c2',name:'Hamza',handle:'+92 321 7654321',channel_key:'whatsapp',contact_type:'unknown' as const,notes:null,auto_reply_enabled:false,created_at:''}},
+const demoMessages: Message[] = [
+  { id: '1', sender_name: 'Ayesha Studio', channel_key: 'whatsapp', direction: 'in', message_type: 'text', content: 'Can you share a quote for a 5-page portfolio website?', media_url: null, handled_by: 'system', confidence_score: 0.91, needs_attention: false, is_read: true, timestamp: '2026-12-28T10:20:00Z', created_at: '2026-12-28T10:20:00Z' },
+  { id: '2', sender_name: 'Ayesha Studio', channel_key: 'whatsapp', direction: 'out', message_type: 'text', content: 'Sure, I can put together a quote with the timeline and deliverables.', media_url: null, handled_by: 'ai', confidence_score: 0.91, needs_attention: false, is_read: true, timestamp: '2026-12-28T10:22:00Z', created_at: '2026-12-28T10:22:00Z' },
+  { id: '3', sender_name: 'Hamza', channel_key: 'whatsapp', direction: 'in', message_type: 'text', content: 'Can you make a small change after delivery?', media_url: null, handled_by: 'system', confidence_score: 0.42, needs_attention: true, is_read: false, timestamp: '2026-12-28T11:05:00Z', created_at: '2026-12-28T11:05:00Z' },
 ]
 
+function isNeedsAttention(conversation: Message[]) {
+  const latest = conversation[conversation.length - 1]
+  if (latest.needs_attention) return true
+  return !isOutgoingMessage(latest)
+}
+
+function getActor(message: Message) {
+  if (!isOutgoingMessage(message)) return null
+  return message.handled_by === 'ai' ? 'AI' : 'You'
+}
+
 export function Inbox({ demo }: { demo: boolean }) {
-  const live = useRealtimeMessages()
-  const messages = demo ? demoMessages : live
-  const [filter,setFilter] = useState('All')
-  const [selected,setSelected] = useState(messages[0]?.id)
+  const liveMessages = useRealtimeMessages()
+  const liveDevices = useRealtimeDevices()
+  const messages = demo ? demoMessages : liveMessages.data
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [filter, setFilter] = useState('All')
+  const [search, setSearch] = useState('')
+  const requestedKey = searchParams.get('conversation') ?? ''
+  const [showList, setShowList] = useState(!searchParams.has('conversation'))
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState('')
+
   const conversations = useMemo(() => {
-    const unique = new Map<string, typeof messages[number]>()
-    messages.forEach(m => { if (!unique.has(m.contact_id)) unique.set(m.contact_id,m) })
-    return [...unique.values()].filter(m => filter === 'All' || (filter === 'Needs Attention' && m.needs_attention) || (filter === 'AI Handled' && m.handled_by === 'ai') || (filter === 'Clients' && m.contacts?.contact_type === 'client'))
-  }, [messages,filter])
-  const selectedMessage = messages.find(m => m.id === selected) ?? conversations[0]
-  const thread = selectedMessage ? messages.filter(m => m.contact_id === selectedMessage.contact_id) : []
+    const groups = groupConversations(messages)
+    return groups.filter(conversation => {
+      const latest = conversation[conversation.length - 1]
+      const matchesFilter = filter === 'All'
+        || (filter === 'Needs Attention' && isNeedsAttention(conversation))
+        || (filter === 'AI Handled' && conversation.some(message => message.handled_by === 'ai'))
+        || (filter === 'Clients' && conversation.some(message => message.contacts?.contact_type === 'client'))
+        || (filter === 'Friends' && conversation.some(message => message.contacts?.contact_type === 'friend'))
+      const query = search.trim().toLowerCase()
+      return matchesFilter && (!query || `${getSenderName(latest)} ${getChannelKey(latest)} ${latest.content}`.toLowerCase().includes(query))
+    })
+  }, [filter, messages, search])
+
+  const selectedKey = conversations.some(group => getConversationKey(group[0]) === requestedKey)
+    ? requestedKey
+    : conversations[0] ? getConversationKey(conversations[0][0]) : ''
+  const selectedConversation = conversations.find(group => getConversationKey(group[0]) === selectedKey) ?? null
+  const selectedMessage = selectedConversation?.[selectedConversation.length - 1] ?? null
+  const replyTrackingMissing = !demo && messages.length > 0 && messages.some(message =>
+    !Object.prototype.hasOwnProperty.call(message, 'handled_by')
+    || !Object.prototype.hasOwnProperty.call(message, 'needs_attention'),
+  )
+
+  const selectConversation = (conversation: Message[]) => {
+    const key = getConversationKey(conversation[0])
+    setSearchParams({ conversation: key }, { replace: true })
+    setSendError('')
+    setShowList(false)
+  }
+
+  const sendReply = async (text: string): Promise<boolean> => {
+    setSendError('')
+    if (demo) {
+      setSendError('Demo mode is read-only. Sign in to send messages.')
+      return false
+    }
+    if (!supabase) {
+      setSendError('Supabase is not configured.')
+      return false
+    }
+    if (!selectedMessage || !selectedConversation) {
+      setSendError('Select a conversation before sending a reply.')
+      return false
+    }
+    if (!Object.prototype.hasOwnProperty.call(selectedMessage, 'handled_by')
+      || !Object.prototype.hasOwnProperty.call(selectedMessage, 'needs_attention')) {
+      setSendError('Reply tracking columns are missing. Run supabase/migrations/20261228_add_message_reply_tracking.sql in the Supabase SQL Editor.')
+      return false
+    }
+    if (liveDevices.error) {
+      setSendError(liveDevices.error)
+      return false
+    }
+    const phone = liveDevices.data.find(device => device.device_type === 'phone' && device.status === 'online')
+    if (!phone) {
+      setSendError('No active phone device is online.')
+      return false
+    }
+
+    setSending(true)
+    const senderName = getSenderName(selectedMessage)
+    const channelKey = getChannelKey(selectedMessage)
+    const timestamp = new Date().toISOString()
+    const hasColumn = (column: keyof Message) => Object.prototype.hasOwnProperty.call(selectedMessage, column)
+    const outgoingMessage: Record<string, unknown> = {
+      channel_key: channelKey,
+      content: text,
+      message_type: 'text',
+      handled_by: 'manual',
+      needs_attention: false,
+    }
+    if (hasColumn('device_id')) outgoingMessage.device_id = phone.id
+    if (hasColumn('sender_name')) outgoingMessage.sender_name = senderName
+    if (hasColumn('contact_id') && selectedMessage.contact_id) outgoingMessage.contact_id = selectedMessage.contact_id
+    if (hasColumn('is_group')) outgoingMessage.is_group = Boolean(selectedMessage.is_group)
+    if (hasColumn('timestamp')) outgoingMessage.timestamp = timestamp
+    if (hasColumn('created_at')) outgoingMessage.created_at = timestamp
+    if (hasColumn('direction')) {
+      const direction = selectedMessage.direction?.toLowerCase()
+      outgoingMessage.direction = direction === 'inbound' ? 'outbound'
+        : direction === 'incoming' ? 'outgoing'
+          : direction === 'received' ? 'sent'
+            : 'out'
+    }
+    const { error: messageError } = await supabase.from('messages').insert(outgoingMessage)
+    if (messageError) {
+      setSendError(messageError.message)
+      setSending(false)
+      return false
+    }
+
+    const { error: commandError } = await supabase.from('device_commands').insert({
+      device_id: phone.id,
+      command_type: 'send_wa_text',
+      payload: { sender_name: senderName, channel_key: channelKey, text },
+      status: 'pending',
+    })
+    if (commandError) {
+      setSendError(`Message saved, but device command was not queued: ${commandError.message}`)
+      await liveMessages.refresh()
+      setSending(false)
+      return false
+    }
+
+    const clearQuery = supabase.from('messages').update({ needs_attention: false })
+    const { error: clearError } = selectedMessage.contact_id
+      ? await clearQuery.eq('contact_id', selectedMessage.contact_id)
+      : await clearQuery.eq('sender_name', senderName).eq('channel_key', channelKey)
+    if (clearError) setSendError(`Reply queued, but attention flags were not cleared: ${clearError.message}`)
+    await liveMessages.refresh()
+    setSending(false)
+    return true
+  }
+
   return (
-    <div className="h-[calc(100vh-80px)] overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 lg:grid lg:grid-cols-[300px_minmax(0,1fr)]">
-      <aside className="border-r border-zinc-800 max-lg:hidden">
-        <div className="p-3"><div className="relative"><Search size={15} className="absolute left-3 top-3 text-zinc-600"/><input placeholder="Search conversations" className="h-9 w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-9 pr-3 text-xs outline-none"/></div><div className="mt-3 flex gap-1 overflow-x-auto">{['All','Needs Attention','AI Handled','Clients'].map(f=><button key={f} onClick={()=>setFilter(f)} className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] ${filter===f?'bg-violet-600 text-white':'bg-zinc-900 text-zinc-500'}`}>{f}</button>)}</div></div>
-        <div>{conversations.map(m=><button key={m.id} onClick={()=>setSelected(m.id)} className={`flex w-full gap-3 border-b border-zinc-900 px-3 py-3 text-left ${selectedMessage?.id===m.id?'bg-violet-500/10':'hover:bg-zinc-900/60'}`}><div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-zinc-800 text-xs text-zinc-300">{m.contacts?.name.slice(0,1)}</div><div className="min-w-0 flex-1"><div className="flex justify-between"><span className="text-xs font-medium text-zinc-200">{m.contacts?.name}</span><span className="text-[9px] text-zinc-600">12m</span></div><p className="mt-1 truncate text-[11px] text-zinc-500">{m.content}</p></div></button>)}</div>
+    <div className="mx-auto h-[calc(100vh-3rem)] max-w-[1600px] overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 lg:grid lg:grid-cols-[320px_minmax(0,1fr)]">
+      <aside className={`${showList ? 'flex' : 'hidden'} min-h-0 flex-col border-r border-zinc-800 lg:flex`}>
+        <div className="border-b border-zinc-800 p-4">
+          <div className="mb-3"><h1 className="text-lg font-semibold text-zinc-100">Unified inbox</h1><p className="mt-1 text-xs text-zinc-500">Conversations across your channels</p></div>
+          <div className="relative"><Search size={15} className="absolute left-3 top-3 text-zinc-600" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search conversations" className="h-10 w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-9 pr-3 text-sm outline-none focus:border-violet-500/50" /></div>
+          <div className="mt-3 flex gap-1 overflow-x-auto">{['All', 'Needs Attention', 'AI Handled', 'Clients', 'Friends'].map(item => <button key={item} onClick={() => setFilter(item)} className={`whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] ${filter === item ? 'bg-violet-600 text-white' : 'bg-zinc-900 text-zinc-500 hover:text-zinc-300'}`}>{item}</button>)}</div>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {!demo && liveMessages.error ? <p className="m-4 rounded-lg bg-red-500/10 p-3 text-xs text-red-300">{liveMessages.error}</p> : null}
+          {replyTrackingMissing && <p className="mx-4 mt-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-300">Run <code className="text-amber-200">supabase/migrations/20261228_add_message_reply_tracking.sql</code> in Supabase SQL Editor to enable reply labels and attention tracking.</p>}
+          {!demo && liveMessages.loading && messages.length === 0 ? <p className="p-5 text-center text-sm text-zinc-500">Loading conversations…</p> : null}
+          {conversations.map(conversation => {
+            const latest = conversation[conversation.length - 1]
+            const key = getConversationKey(latest)
+            const active = selectedKey === key
+            return <button key={key} onClick={() => selectConversation(conversation)} className={`flex w-full gap-3 border-b border-zinc-900 px-4 py-4 text-left transition ${active ? 'bg-violet-500/10' : 'hover:bg-zinc-900/60'}`}>
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-zinc-800 text-sm font-medium text-zinc-300">{getSenderName(latest).slice(0, 1).toUpperCase()}</div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2"><span className="truncate text-sm font-medium text-zinc-200">{getSenderName(latest)}</span><span className="shrink-0 text-[10px] text-zinc-600">{formatMessageTime(latest)}</span></div>
+                <div className="mt-1 flex items-center gap-2"><span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[9px] capitalize text-emerald-400">{getChannelKey(latest)}</span>{isNeedsAttention(conversation) && <span className="text-[9px] text-amber-400">Needs reply</span>}</div>
+                <p className="mt-1.5 truncate text-xs text-zinc-500">{latest.content || 'Attachment'}</p>
+              </div>
+            </button>
+          })}
+          {!liveMessages.loading && !liveMessages.error && conversations.length === 0 && <p className="p-5 text-center text-sm text-zinc-500">No conversations found.</p>}
+        </div>
       </aside>
-      <section className="flex min-h-0 flex-col"><div className="flex h-16 items-center border-b border-zinc-800 px-4"><div className="grid h-9 w-9 place-items-center rounded-full bg-zinc-800 text-xs">{selectedMessage?.contacts?.name.slice(0,1)}</div><div className="ml-3"><div className="text-sm font-medium">{selectedMessage?.contacts?.name ?? 'Select a conversation'}</div><div className="text-[10px] text-zinc-500">WhatsApp · {selectedMessage?.contacts?.contact_type}</div></div></div>
-        <div className="flex-1 space-y-3 overflow-y-auto p-4">{thread.map(m=><div key={m.id} className={`flex ${m.direction==='out'?'justify-end':'justify-start'}`}><div className={`max-w-[75%] rounded-xl px-3 py-2.5 ${m.direction==='out'?'bg-violet-600 text-white':'bg-zinc-900 text-zinc-300'}`}><p className="text-sm">{m.content}</p><div className="mt-1 flex items-center justify-end gap-1 text-[9px] opacity-60">{m.handled_by !== 'system' && m.handled_by}{m.confidence_score && ` · ${Math.round(m.confidence_score*100)}%`}</div></div></div>)}</div>
-        <ChatComposer onSend={()=>{}}/>
+
+      <section className={`${showList ? 'hidden' : 'flex'} min-h-0 flex-col lg:flex`}>
+        {selectedMessage ? <>
+          <header className="flex h-[72px] shrink-0 items-center border-b border-zinc-800 px-4">
+            <button onClick={() => setShowList(true)} className="mr-3 grid h-9 w-9 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-800 lg:hidden" aria-label="Back to conversations"><ArrowLeft size={18} /></button>
+            <div className="grid h-10 w-10 place-items-center rounded-full bg-zinc-800 text-sm font-medium">{getSenderName(selectedMessage).slice(0, 1).toUpperCase()}</div>
+            <div className="ml-3 min-w-0"><div className="truncate text-sm font-semibold text-zinc-100">{getSenderName(selectedMessage)}</div><div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-500"><span className="capitalize">{getChannelKey(selectedMessage)}</span>{selectedMessage.contacts?.contact_type && <><span>·</span><span className="capitalize">{selectedMessage.contacts.contact_type}</span></>}</div></div>
+          </header>
+          <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
+            {selectedConversation?.map(message => {
+              const outgoing = isOutgoingMessage(message)
+              const actor = getActor(message)
+              return <div key={message.id} className={`flex ${outgoing ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[85%] rounded-2xl px-4 py-3 sm:max-w-[75%] ${outgoing ? 'bg-violet-600 text-white' : 'bg-zinc-900 text-zinc-200'}`}><p className="whitespace-pre-wrap break-words text-sm leading-6">{message.content || 'Attachment'}</p><div className="mt-2 flex items-center justify-end gap-2 text-[10px] opacity-70">{actor && <span className="font-semibold">{actor}</span>}<span>{formatMessageTime(message)}</span></div></div></div>
+            })}
+          </div>
+          {sendError && <p role="alert" className="mx-4 mb-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">{sendError}</p>}
+          {!demo && liveDevices.error && <p role="alert" className="mx-4 mb-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">{liveDevices.error}</p>}
+          <ChatComposer onSend={sendReply} disabled={demo || !selectedMessage || Boolean(liveDevices.error)} sending={sending} />
+        </> : <div className="grid flex-1 place-items-center p-8 text-center"><div><div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-zinc-900 text-zinc-500"><Search size={20} /></div><p className="mt-4 text-sm font-medium text-zinc-300">Choose a conversation</p><p className="mt-1 text-xs text-zinc-500">Select a chat to read and reply.</p><button onClick={() => setShowList(true)} className="mt-4 rounded-lg border border-zinc-800 px-3 py-2 text-xs text-zinc-300 lg:hidden">Browse chats</button></div></div>}
       </section>
     </div>
   )
