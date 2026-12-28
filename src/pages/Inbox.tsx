@@ -30,6 +30,14 @@ function isNoiseMessage(message: Message) {
     || message.content.toLowerCase().includes('checking for new messages')
 }
 
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+  }
+  return btoa(binary)
+}
+
 export function Inbox({ demo }: { demo: boolean }) {
   const liveMessages = useRealtimeMessages(false)
   const refreshMessages = liveMessages.refresh
@@ -207,6 +215,56 @@ export function Inbox({ demo }: { demo: boolean }) {
     }
   }
 
+  const sendVoiceReply = async (voice: File): Promise<boolean> => {
+    setSendError('')
+    if (demo) {
+      setSendError('Demo mode is read-only. Sign in to send messages.')
+      return false
+    }
+    if (!supabase) {
+      setSendError('Supabase is not configured.')
+      return false
+    }
+    if (!selectedMessage) {
+      setSendError('Select a conversation before sending a voice note.')
+      return false
+    }
+
+    setSending(true)
+    try {
+      const senderName = getSenderName(selectedMessage)
+      const channelKey = getChannelKey(selectedMessage)
+      let contactId = selectedMessage.contact_id
+      if (!contactId) {
+        const { data: contact, error: contactError } = await supabase.from('contacts')
+          .select('id').eq('name', senderName).eq('channel_key', channelKey).maybeSingle()
+        if (contactError) throw contactError
+        if (!contact) throw new Error('This conversation is not linked to a contact, so a voice note cannot be sent.')
+        contactId = contact.id
+      }
+
+      const bytes = new Uint8Array(await voice.arrayBuffer())
+      const { data, error } = await supabase.functions.invoke('manual-reply', {
+        body: {
+          contact_id: contactId,
+          file_base64: encodeBase64(bytes),
+          file_name: voice.name,
+          file_type: voice.type || 'audio/webm',
+          message_type: 'voice',
+        },
+      })
+      if (error) throw error
+      if (!data?.sent) throw new Error(data?.error ?? 'Voice note was not queued.')
+      await liveMessages.refresh()
+      return true
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : String(error))
+      return false
+    } finally {
+      setSending(false)
+    }
+  }
+
   return (
     <div className="mx-auto h-[calc(100vh-3rem)] max-w-[1600px] overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 lg:grid lg:grid-cols-[320px_minmax(0,1fr)]">
       <aside className={`${showList ? 'flex' : 'hidden'} min-h-0 flex-col border-r border-zinc-800 lg:flex`}>
@@ -252,7 +310,7 @@ export function Inbox({ demo }: { demo: boolean }) {
           </div>
           {sendError && <p role="alert" className="mx-4 mb-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">{sendError}</p>}
           {!demo && liveDevices.error && <p role="alert" className="mx-4 mb-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">{liveDevices.error}</p>}
-          <ChatComposer onSend={sendReply} disabled={demo || !selectedMessage || Boolean(liveDevices.error)} sending={sending} />
+          <ChatComposer onSend={sendReply} onSendVoice={sendVoiceReply} disabled={demo || !selectedMessage || Boolean(liveDevices.error)} sending={sending} />
         </> : <div className="grid flex-1 place-items-center p-8 text-center"><div><div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-zinc-900 text-zinc-500"><Search size={20} /></div><p className="mt-4 text-sm font-medium text-zinc-300">Choose a conversation</p><p className="mt-1 text-xs text-zinc-500">Select a chat to read and reply.</p><button onClick={() => setShowList(true)} className="mt-4 rounded-lg border border-zinc-800 px-3 py-2 text-xs text-zinc-300 lg:hidden">Browse chats</button></div></div>}
       </section>
     </div>
