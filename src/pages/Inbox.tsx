@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Search } from 'lucide-react'
+import { ArrowLeft, BriefcaseBusiness, MessageCircle, Search } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useSearchParams } from 'react-router-dom'
 import { ChatComposer } from '../components/ChatComposer'
 import { useRealtimeDevices, useRealtimeMessages } from '../hooks/useRealtime'
@@ -65,6 +66,10 @@ export function Inbox({ demo }: { demo: boolean }) {
   const [filter, setFilter] = useState('All')
   const [search, setSearch] = useState('')
   const requestedKey = searchParams.get('conversation') ?? ''
+  const requestedChannel = searchParams.get('channel')
+  const channelFilter = requestedChannel === 'whatsapp' || requestedChannel === 'whatsapp_business'
+    ? requestedChannel
+    : null
   const [showList, setShowList] = useState(!searchParams.has('conversation'))
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
@@ -101,7 +106,9 @@ export function Inbox({ demo }: { demo: boolean }) {
   }, [demo, refreshMessages])
 
   const conversations = useMemo(() => {
-    const groups = groupConversations(messages.filter(message => !isNoiseMessage(message)))
+    const groups = groupConversations(messages.filter(message =>
+      !isNoiseMessage(message) && (!channelFilter || getChannelKey(message) === channelFilter),
+    ))
     return groups.filter(conversation => {
       const latest = conversation[conversation.length - 1]
       const matchesFilter = filter === 'All'
@@ -112,13 +119,17 @@ export function Inbox({ demo }: { demo: boolean }) {
       const query = search.trim().toLowerCase()
       return matchesFilter && (!query || `${getSenderName(latest)} ${getChannelKey(latest)} ${latest.content}`.toLowerCase().includes(query))
     })
-  }, [filter, messages, search])
+  }, [channelFilter, filter, messages, search])
 
   const selectedKey = conversations.some(group => getConversationKey(group[0]) === requestedKey)
     ? requestedKey
     : conversations[0] ? getConversationKey(conversations[0][0]) : ''
   const selectedConversation = conversations.find(group => getConversationKey(group[0]) === selectedKey) ?? null
   const selectedMessage = selectedConversation?.[selectedConversation.length - 1] ?? null
+  const attentionMessageIds = selectedConversation
+    ?.filter(message => message.needs_attention === true)
+    .map(message => message.id)
+    .join(',') ?? ''
   const replyTrackingMissing = !demo && messages.length > 0 && messages.some(message =>
     !Object.prototype.hasOwnProperty.call(message, 'handled_by')
     || !Object.prototype.hasOwnProperty.call(message, 'needs_attention'),
@@ -126,10 +137,29 @@ export function Inbox({ demo }: { demo: boolean }) {
 
   const selectConversation = (conversation: Message[]) => {
     const key = getConversationKey(conversation[0])
-    setSearchParams({ conversation: key }, { replace: true })
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous)
+      next.set('conversation', key)
+      return next
+    }, { replace: true })
     setSendError('')
     setShowList(false)
   }
+
+  useEffect(() => {
+    if (demo || !supabase || !attentionMessageIds) return
+    const ids = attentionMessageIds.split(',')
+    void supabase.from('messages')
+      .update({ needs_attention: false, is_read: true })
+      .in('id', ids)
+      .eq('needs_attention', true)
+      .then(({ error }) => {
+        if (error) {
+          setSendError(`Chat opened, but its needs-reply flag could not be cleared: ${error.message}`)
+          void refreshMessages()
+        }
+      })
+  }, [attentionMessageIds, demo, refreshMessages])
 
   const sendReply = async (text: string): Promise<boolean> => {
     setSendError('')
@@ -279,6 +309,10 @@ export function Inbox({ demo }: { demo: boolean }) {
       <aside className={`${showList ? 'flex' : 'hidden'} min-h-0 flex-col border-r border-zinc-800 lg:flex`}>
         <div className="border-b border-zinc-800 p-4">
           <div className="mb-3"><h1 className="text-lg font-semibold text-zinc-100">Unified inbox</h1><p className="mt-1 text-xs text-zinc-500">Conversations across your channels</p></div>
+          <div className="mb-3 grid grid-cols-2 gap-2">
+            <Link to="/inbox?channel=whatsapp" className={`flex items-center justify-center gap-2 rounded-lg border px-2 py-2 text-[11px] font-medium ${channelFilter === 'whatsapp' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:text-zinc-200'}`}><MessageCircle size={13}/>WhatsApp</Link>
+            <Link to="/inbox?channel=whatsapp_business" className={`flex items-center justify-center gap-2 rounded-lg border px-2 py-2 text-[11px] font-medium ${channelFilter === 'whatsapp_business' ? 'border-violet-500/30 bg-violet-500/10 text-violet-300' : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:text-zinc-200'}`}><BriefcaseBusiness size={13}/>WA Business</Link>
+          </div>
           <div className="relative"><Search size={15} className="absolute left-3 top-3 text-zinc-600" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search conversations" className="h-10 w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-9 pr-3 text-sm outline-none focus:border-violet-500/50" /></div>
           <div className="mt-3 flex gap-1 overflow-x-auto">{['All', 'Needs Attention', 'AI Handled', 'Clients', 'Friends'].map(item => <button key={item} onClick={() => setFilter(item)} className={`whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] ${filter === item ? 'bg-violet-600 text-white' : 'bg-zinc-900 text-zinc-500 hover:text-zinc-300'}`}>{item}</button>)}</div>
         </div>

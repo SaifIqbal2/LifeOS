@@ -157,7 +157,7 @@ export function Settings() {
       </section>
       <section className="rounded-xl border border-zinc-800 p-4">
         <div className="flex items-center justify-between"><div><h2 className="text-sm font-medium">BudgetPro integration</h2><p className="mt-1 text-xs text-zinc-500">Sync tasks and status changes to the separate BudgetPro project.</p></div><input type="checkbox" className="accent-violet-600"/></div>
-        <label className="mt-4 block text-xs text-zinc-500">API endpoint</label><input placeholder="https://api.budgetpro.example/tasks" className="mt-2 h-10 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 text-sm"/><p className="mt-3 text-[10px] text-amber-400/80">Store the API key only as a Supabase Edge Function secret (BUDGETPRO_API_KEY).</p>
+        <label className="mt-4 block text-xs text-zinc-500">API endpoint</label><input placeholder="https://budgetpro.example/api/external/tasks" className="mt-2 h-10 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 text-sm"/><p className="mt-3 text-[10px] text-amber-400/80">Store the API key only as a Supabase Edge Function secret (BUDGETPRO_API_KEY).</p>
       </section>
     </div>
   )

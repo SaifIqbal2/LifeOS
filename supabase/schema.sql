@@ -122,6 +122,17 @@ create table if not exists public.schedule_blocks (
   notes text
 );
 
+create table if not exists public.daily_habits (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  habit_date date not null default current_date,
+  workout_done boolean not null default false,
+  hydration_done boolean not null default false,
+  study_done boolean not null default false,
+  updated_at timestamptz not null default now(),
+  unique (user_id, habit_date)
+);
+
 alter table public.profiles enable row level security;
 alter table public.devices enable row level security;
 alter table public.device_commands enable row level security;
@@ -131,6 +142,7 @@ alter table public.messages enable row level security;
 alter table public.tasks enable row level security;
 alter table public.task_files enable row level security;
 alter table public.schedule_blocks enable row level security;
+alter table public.daily_habits enable row level security;
 
 create policy "single owner profiles" on public.profiles for all using (auth.uid() = id) with check (auth.uid() = id);
 
@@ -159,10 +171,13 @@ do $$ begin
   if not exists (select 1 from pg_policies where policyname = 'authenticated owner schedule') then
     create policy "authenticated owner schedule" on public.schedule_blocks for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
   end if;
+  if not exists (select 1 from pg_policies where policyname = 'owners manage their daily habits') then
+    create policy "owners manage their daily habits" on public.daily_habits for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  end if;
 end $$;
 
 insert into public.channels (key, label, is_enabled) values
-  ('whatsapp','WhatsApp',true), ('telegram','Telegram',false),
+  ('whatsapp','WhatsApp',true), ('whatsapp_business','WhatsApp Business',true), ('telegram','Telegram',false),
   ('email','Email',false), ('instagram','Instagram',false),
   ('slack','Slack',false)
 on conflict (key) do nothing;
@@ -173,7 +188,7 @@ on conflict (id) do update set public = excluded.public;
 
 do $$ declare table_name text;
 begin
-  foreach table_name in array array['messages','tasks','device_commands','schedule_blocks','devices']
+  foreach table_name in array array['messages','tasks','device_commands','schedule_blocks','devices','daily_habits']
   loop
     if not exists (
       select 1 from pg_publication_tables

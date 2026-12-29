@@ -24,8 +24,26 @@ Deno.serve(async (request) => {
     const target = action === 'create' ? configuredUrl : `${configuredUrl.replace(/\/$/, '')}/${encodeURIComponent(task.budgetpro_task_id ?? task.id)}`
     const response = await fetch(target, {
       method: action === 'create' ? 'POST' : 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
-      body: JSON.stringify(action === 'create' ? task : { status: task.status, completed: task.status === 'completed', paid: task.status === 'paid' }),
+      headers: { 'Content-Type': 'application/json', ...(apiKey ? { 'x-api-key': apiKey } : {}) },
+      body: JSON.stringify(action === 'create' ? {
+        title: task.title,
+        client: task.client_name,
+        amount: Number(task.budget_amount ?? 0),
+        advance_paid: Number(task.advance_paid ?? 0),
+        date_received: task.date_received,
+        due_date: task.due_date,
+        status: task.status === 'negotiating' ? 'received' : task.status,
+        payment_method: 'cash',
+        description: task.brief,
+        external_ref: task.id,
+      } : {
+        status: task.status === 'negotiating' ? 'received' : task.status,
+        amount: Number(task.budget_amount ?? 0),
+        advance_paid: Number(task.advance_paid ?? 0),
+        due_date: task.due_date,
+        payment_method: 'cash',
+        description: task.brief,
+      }),
     })
     if (!response.ok) throw new Error(`BudgetPro returned ${response.status}`)
     const external = await response.json().catch(() => ({}))

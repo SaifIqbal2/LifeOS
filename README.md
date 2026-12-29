@@ -23,7 +23,21 @@ supabase functions deploy ingest-message
 supabase functions deploy reschedule-schedule
 supabase functions deploy manual-reply
 supabase functions deploy sync-budgetpro
+supabase functions deploy budgetpro-summary
+supabase functions deploy device-heartbeat
 ```
+
+For BudgetPro finance cards, set `BUDGETPRO_API_URL` to the BudgetPro
+`/api/external/tasks` URL and `BUDGETPRO_API_KEY` to its server API key. The
+`budgetpro-summary` function calls the corresponding `/api/external/summary`
+route server-to-server; the key is never included in the browser bundle.
+Apply `supabase/migrations/20261229_add_lifeos_dashboard_features.sql` before
+using persistent daily habits or the WhatsApp Business channel.
+
+Android device heartbeat requests should `POST` to
+`https://<project-ref>.supabase.co/functions/v1/device-heartbeat` with the
+registered token in `x-device-token`. Optional `telemetry` fields are
+documented in `docs/device-heartbeat.md`.
 
 Register devices from **Devices & Apps** and save the one-time token when it is shown. Phone and laptop integrations send it in `x-device-token`; only its SHA-256 hash is stored in device metadata.
 

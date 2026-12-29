@@ -1,13 +1,18 @@
+import { Suspense, lazy } from 'react'
 import { AlertTriangle, ArrowUpRight, CalendarCheck, CalendarDays, Laptop, MonitorCheck, Smartphone, WalletCards, Watch } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertCard } from '../components/AlertCard'
+import { ChannelCards } from '../components/ChannelCards'
+import { LifeHealthCard } from '../components/LifeHealthCard'
 import { groupConversations, getChannelKey, getConversationKey, getMessageTime, getReplyStatus, getSenderName } from '../lib/messages'
 import { getDeviceName, getDeviceType } from '../lib/devices'
 import { useRealtimeDevices, useRealtimeMessages, useRealtimeSchedule, useRealtimeTasks } from '../hooks/useRealtime'
 import type { Message } from '../types/database'
 
+const FinanceOverview = lazy(() => import('../components/FinanceOverview').then(module => ({ default: module.FinanceOverview })))
+
 const demoTasks = [
-  { id: '1', task_number: 456, title: 'E-commerce landing page', client_name: 'Ayesha Studio', status: 'in_progress' as const, brief: 'Complete responsive landing page with booking flow.', due_date: '2026-12-29', estimated_hours: 8, budget_amount: 45000, advance_paid: 15000, date_received: '2026-12-28', negotiation_count: 1, local_folder_created: true, local_folder_path: 'Desktop/work/456', budgetpro_sync_status: 'synced' as const, contact_id: null, created_at: '', updated_at: '' },
+  { id: '1', task_number: 456, budgetpro_task_id: 'b456', title: 'E-commerce landing page', client_name: 'Ayesha Studio', status: 'in_progress' as const, brief: 'Complete responsive landing page with booking flow.', due_date: '2026-12-29', estimated_hours: 8, budget_amount: 45000, advance_paid: 15000, date_received: '2026-12-28', negotiation_count: 1, local_folder_created: true, local_folder_path: 'Desktop/work/456', budgetpro_sync_status: 'synced' as const, contact_id: null, created_at: '', updated_at: '' },
 ]
 
 const demoMessages: Message[] = [
@@ -17,11 +22,11 @@ const demoMessages: Message[] = [
 ]
 
 const demoSchedule = [
-  { id: '1', title: 'Morning routine', start_time: '09:00', end_time: '09:45', block_type: 'routine' as const },
-  { id: '2', title: 'Task #456 · E-commerce landing page', start_time: '10:30', end_time: '12:30', block_type: 'work' as const },
-  { id: '3', title: 'Lunch break', start_time: '13:00', end_time: '14:00', block_type: 'personal' as const },
-  { id: '4', title: 'Deep work', start_time: '14:30', end_time: '16:30', block_type: 'work' as const },
-  { id: '5', title: 'Gym', start_time: '18:30', end_time: '19:30', block_type: 'routine' as const },
+  { id: '1', task_id: null, title: 'Morning routine', block_date: getDashboardDate().today, start_time: '09:00', end_time: '09:45', block_type: 'routine' as const, status: 'planned' as const, notes: null },
+  { id: '2', task_id: '1', title: 'Task #456 · E-commerce landing page', block_date: getDashboardDate().today, start_time: '10:30', end_time: '12:30', block_type: 'work' as const, status: 'planned' as const, notes: null },
+  { id: '3', task_id: null, title: 'Lunch break', block_date: getDashboardDate().today, start_time: '13:00', end_time: '14:00', block_type: 'personal' as const, status: 'planned' as const, notes: null },
+  { id: '4', task_id: null, title: 'Deep work', block_date: getDashboardDate().today, start_time: '14:30', end_time: '16:30', block_type: 'work' as const, status: 'planned' as const, notes: null },
+  { id: '5', task_id: null, title: 'Gym', block_date: getDashboardDate().today, start_time: '18:30', end_time: '19:30', block_type: 'routine' as const, status: 'planned' as const, notes: null },
 ]
 
 const demoDevices = [
@@ -101,6 +106,12 @@ export function Dashboard({ demo }: { demo: boolean }) {
           </div>
         ))}
       </section>
+
+      <ChannelCards messages={messages}/>
+      <Suspense fallback={<div className="grid min-h-32 place-items-center rounded-2xl border border-zinc-800 text-sm text-zinc-500">Loading finance charts…</div>}>
+        <FinanceOverview demo={demo}/>
+      </Suspense>
+      <LifeHealthCard demo={demo} tasks={tasks} schedule={todayBlocks} today={today}/>
 
       <section className="grid gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(320px,0.85fr)]">
         <div className="rounded-2xl border border-zinc-800/90 bg-zinc-900/35 p-5">

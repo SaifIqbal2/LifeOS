@@ -14,7 +14,7 @@ export function getChannelKey(message: Message): string {
 
 export function getChannelLabel(channelKey: string): string {
   if (channelKey === 'whatsapp') return 'WhatsApp'
-  if (channelKey === 'whatsapp_business') return 'WA Business'
+  if (channelKey === 'whatsapp_business') return 'WhatsApp Business'
   return channelKey
 }
 

@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import { Check, Copy, Plus, Send } from 'lucide-react'
+import { Battery, Check, Copy, MapPin, Plus, Radio, Send, Smartphone } from 'lucide-react'
 import { DeviceStatusBadge } from '../components/DeviceStatusBadge'
 import { useRealtimeDeviceCommands, useRealtimeDevices } from '../hooks/useRealtime'
-import { getDeviceCapabilities, getDeviceId, getDeviceName, getDeviceType } from '../lib/devices'
+import { formatLastSeen, getDeviceCapabilities, getDeviceId, getDeviceName, getDeviceTelemetry, getDeviceType } from '../lib/devices'
 import { supabase } from '../lib/supabase'
 
 const demoDevices = [
-  { id: '1', name: 'Saif’s Phone', device_type: 'phone', capabilities: ['notifications', 'wa_reply', 'share_intent'], status: 'online', metadata: {} },
-  { id: '2', name: 'Work Laptop', device_type: 'laptop', capabilities: ['fs_folders', 'download_task_files'], status: 'online', metadata: {} },
-  { id: '3', name: 'Smartwatch', device_type: 'watch', capabilities: ['haptics', 'notifications'], status: 'offline', metadata: {} },
+  { id: '1', name: 'Saif’s Phone', device_type: 'phone', capabilities: ['notifications', 'wa_reply', 'share_intent'], status: 'online', last_seen_at: null, metadata: {} },
+  { id: '2', name: 'Work Laptop', device_type: 'laptop', capabilities: ['fs_folders', 'download_task_files'], status: 'online', last_seen_at: null, metadata: {} },
+  { id: '3', name: 'Smartwatch', device_type: 'watch', capabilities: ['haptics', 'notifications'], status: 'offline', last_seen_at: null, metadata: {} },
 ]
 
 function makeDeviceToken() {
@@ -24,6 +24,11 @@ async function hashToken(token: string) {
 function formatCommandTime(timestamp: string) {
   const date = new Date(timestamp)
   return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString()
+}
+
+function formatStorage(megabytes: number | undefined) {
+  if (typeof megabytes !== 'number' || !Number.isFinite(megabytes) || megabytes < 0) return null
+  return megabytes >= 1024 ? `${(megabytes / 1024).toFixed(1)} GB` : `${Math.round(megabytes)} MB`
 }
 
 export function Devices({ demo }: { demo: boolean }) {
@@ -131,8 +136,28 @@ export function Devices({ demo }: { demo: boolean }) {
         {devices.map((device, index) => {
           const deviceId = getDeviceId(device)
           const capabilities = getDeviceCapabilities(device)
+          const telemetry = getDeviceTelemetry(device)
+          const battery = telemetry.battery
+          const network = telemetry.network
+          const location = telemetry.location
+          const system = telemetry.system
+          const latitude = location?.latitude
+          const longitude = location?.longitude
+          const hasCoordinates = typeof latitude === 'number' && typeof longitude === 'number'
+          const storageTotal = formatStorage(system?.storage_total_mb)
+          const storageFree = formatStorage(system?.storage_free_mb)
+          const ramTotal = formatStorage(system?.ram_total_mb)
+          const ramAvailable = formatStorage(system?.ram_available_mb)
           return <div key={deviceId ?? `${getDeviceName(device)}-${index}`} className="rounded-xl border border-zinc-800 bg-zinc-900/35 p-4">
             <div className="flex items-start justify-between"><div className="min-w-0"><h2 className="truncate text-sm font-medium">{getDeviceName(device)}</h2><p className="mt-1 text-xs capitalize text-zinc-500">{getDeviceType(device)}</p></div><DeviceStatusBadge device={device}/></div>
+            <div className="mt-3 flex items-center gap-1.5 text-[10px] text-zinc-500"><span className={`h-1.5 w-1.5 rounded-full ${device.status === 'online' ? 'bg-emerald-400' : 'bg-zinc-600'}`}/>{formatLastSeen(device.last_seen_at)}</div>
+            {typeof battery?.percent === 'number' && <div className="mt-4 rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-3"><div className="flex items-center justify-between text-[11px]"><span className="flex items-center gap-1.5 text-zinc-400"><Battery size={13}/>Battery</span><span className="font-medium text-zinc-200">{Math.min(100, Math.max(0, Math.round(battery.percent)))}% · {battery.charging ? 'Charging' : 'Discharging'}</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-800"><div className={`h-full rounded-full ${battery.percent <= 20 ? 'bg-amber-400' : 'bg-emerald-400'}`} style={{ width: `${Math.min(100, Math.max(0, battery.percent))}%` }}/></div></div>}
+            {(network || location || system) && <div className="mt-3 space-y-2 rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-3 text-[10px]">
+              {network && <div className="flex items-start gap-2"><Radio size={13} className="mt-0.5 shrink-0 text-sky-300"/><div><span className="text-zinc-300">{network.type || 'Network'}{network.name ? ` · ${network.name}` : ''}</span><span className="ml-1.5 text-zinc-600">{network.online === false ? 'Offline' : network.signal_percent !== undefined ? `${Math.round(network.signal_percent)}% signal` : 'Connected'}</span></div></div>}
+              {(location?.city || location?.area || hasCoordinates) && <div className="flex items-start gap-2"><MapPin size={13} className="mt-0.5 shrink-0 text-violet-300"/><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-zinc-300">{[location?.area, location?.city].filter(Boolean).join(', ') || `${latitude}, ${longitude}`}</span>{hasCoordinates && <a href={`https://maps.google.com/?q=${latitude},${longitude}`} target="_blank" rel="noreferrer" className="font-medium text-violet-300 hover:text-violet-200">View on Map</a>}</div></div>}
+              {(system?.model || system?.android_version || system?.app_version) && <div className="flex items-start gap-2"><Smartphone size={13} className="mt-0.5 shrink-0 text-zinc-500"/><span className="text-zinc-400">{[system.model, system.android_version ? `Android ${system.android_version}` : null, system.app_version ? `App ${system.app_version}` : null].filter(Boolean).join(' · ')}</span></div>}
+              {(storageTotal || storageFree || ramTotal || ramAvailable) && <div className="pl-5 text-zinc-500">{storageTotal && `Storage ${storageFree ? `${storageFree} free / ` : ''}${storageTotal}`}{storageTotal && (ramTotal || ramAvailable) ? ' · ' : ''}{(ramTotal || ramAvailable) && `RAM ${ramAvailable ? `${ramAvailable} available / ` : ''}${ramTotal ?? ''}`}</div>}
+            </div>}
             <div className="mt-4 flex flex-wrap gap-1">{capabilities.map(capability => <span key={capability} className="rounded-md bg-zinc-800 px-2 py-1 text-[10px] text-zinc-400">{capability}</span>)}</div>
             <button disabled={!deviceId} className="mt-4 flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-zinc-800 text-xs text-zinc-400 hover:border-violet-500/40 hover:text-violet-300 disabled:opacity-40"><Send size={13}/>Send test command</button>
           </div>

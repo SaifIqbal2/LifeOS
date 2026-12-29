@@ -27,6 +27,21 @@ export interface Device {
   created_at?: string
 }
 
+export interface DeviceTelemetry {
+  battery?: { percent?: number; charging?: boolean }
+  network?: { type?: string; name?: string; signal_percent?: number; online?: boolean }
+  location?: { latitude?: number; longitude?: number; city?: string; area?: string }
+  system?: {
+    model?: string
+    android_version?: string
+    app_version?: string
+    storage_total_mb?: number
+    storage_free_mb?: number
+    ram_total_mb?: number
+    ram_available_mb?: number
+  }
+}
+
 export interface DeviceCommand {
   id: string
   device_id: string
@@ -110,4 +125,14 @@ export interface ScheduleBlock {
   block_type: 'work' | 'routine' | 'personal' | 'blocked'
   status: 'planned' | 'done' | 'shifted'
   notes: string | null
+}
+
+export interface DailyHabit {
+  id: string
+  user_id: string
+  habit_date: string
+  workout_done: boolean
+  hydration_done: boolean
+  study_done: boolean
+  updated_at: string
 }
