@@ -25,7 +25,7 @@ interface FinanceSummary {
   monthly_expenses: number
   task_status_counts?: { received?: number; in_progress?: number; paid?: number }
   task_counts?: { received?: number; in_progress?: number; paid?: number }
-  balance_trend: { date: string; cash_balance: number; bank_balance: number }[]
+  balance_trend?: { date: string; cash_balance: number; bank_balance: number }[]
 }
 
 const demoSummary: FinanceSummary = {
@@ -100,7 +100,7 @@ export function FinanceOverview({ demo }: { demo: boolean }) {
       { name: 'Paid', value: counts.paid ?? 0 },
     ]
   }, [summary])
-  const balanceData = summary?.balance_trend.slice(-range) ?? []
+  const balanceData = summary?.balance_trend?.slice(-range) ?? []
   const incomeExpenseData = summary ? [
     { name: 'This month', Income: summary.monthly_income, Expenses: summary.monthly_expenses },
   ] : []
