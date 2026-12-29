@@ -37,12 +37,73 @@ export function isOnlinePhone(device: Device): boolean {
   return !device.device_type && getDeviceCapabilities(device).includes('wa_reply')
 }
 
+function isJsonRecord(value: Json | undefined): value is { [key: string]: Json | undefined } {
+  return value !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 export function getDeviceTelemetry(device: Device): DeviceTelemetry {
   const metadata = device.metadata
-  if (!metadata || Array.isArray(metadata) || typeof metadata !== 'object') return {}
-  const telemetry = metadata.telemetry
-  if (!telemetry || Array.isArray(telemetry) || typeof telemetry !== 'object') return {}
-  return telemetry as DeviceTelemetry
+  if (!isJsonRecord(metadata)) return {}
+  const nested = isJsonRecord(metadata.telemetry) ? metadata.telemetry : {}
+  const get = (key: string) => nested[key] ?? metadata[key]
+  const rawBattery = get('battery')
+  const battery = isJsonRecord(rawBattery) ? rawBattery : {}
+  const rawNetwork = get('network')
+  const network = isJsonRecord(rawNetwork) ? rawNetwork : {}
+  const rawLocation = get('location')
+  const location = isJsonRecord(rawLocation)
+    ? rawLocation
+    : typeof rawLocation === 'string'
+      ? { area: rawLocation }
+      : {}
+  const rawSystem = get('system')
+  const system = isJsonRecord(rawSystem) ? rawSystem : {}
+  const number = (value: Json | undefined) => typeof value === 'number' ? value : undefined
+  const text = (value: Json | undefined) => typeof value === 'string' ? value : undefined
+
+  const batteryPercent = number(battery.percent) ?? number(get('battery_level'))
+  const rawCharging = get('is_charging')
+  const charging = typeof battery.charging === 'boolean'
+    ? battery.charging
+    : typeof rawCharging === 'boolean' ? rawCharging : undefined
+  const networkType = text(network.type) ?? text(get('network_type'))
+  const networkName = text(network.name) ?? text(get('wifi_ssid'))
+  const appVersion = text(system.app_version) ?? text(get('app_version'))
+
+  return {
+    battery: batteryPercent !== undefined || charging !== undefined
+      ? { percent: batteryPercent, charging }
+      : undefined,
+    network: networkType || networkName || number(network.signal_percent) !== undefined || typeof network.online === 'boolean'
+      ? {
+          type: networkType,
+          name: networkName,
+          signal_percent: number(network.signal_percent),
+          online: typeof network.online === 'boolean' ? network.online : undefined,
+        }
+      : undefined,
+    location: text(location.area) || text(location.city) || number(location.latitude) !== undefined || number(location.longitude) !== undefined
+      ? {
+          latitude: number(location.latitude),
+          longitude: number(location.longitude),
+          city: text(location.city),
+          area: text(location.area),
+        }
+      : undefined,
+    system: text(system.model) || text(system.android_version) || appVersion
+      || number(system.storage_total_mb) !== undefined || number(system.storage_free_mb) !== undefined
+      || number(system.ram_total_mb) !== undefined || number(system.ram_available_mb) !== undefined
+      ? {
+          model: text(system.model),
+          android_version: text(system.android_version),
+          app_version: appVersion,
+          storage_total_mb: number(system.storage_total_mb),
+          storage_free_mb: number(system.storage_free_mb),
+          ram_total_mb: number(system.ram_total_mb),
+          ram_available_mb: number(system.ram_available_mb),
+        }
+      : undefined,
+  }
 }
 
 export function formatLastSeen(value: string | null | undefined): string {

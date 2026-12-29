@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Battery, Check, Copy, MapPin, Plus, Radio, Send, Smartphone } from 'lucide-react'
+import { Battery, Check, Clock3, Copy, MapPin, Plus, Radio, Send, Smartphone } from 'lucide-react'
 import { DeviceStatusBadge } from '../components/DeviceStatusBadge'
 import { useRealtimeDeviceCommands, useRealtimeDevices } from '../hooks/useRealtime'
 import { formatLastSeen, getDeviceCapabilities, getDeviceId, getDeviceName, getDeviceTelemetry, getDeviceType } from '../lib/devices'
@@ -148,16 +148,47 @@ export function Devices({ demo }: { demo: boolean }) {
           const storageFree = formatStorage(system?.storage_free_mb)
           const ramTotal = formatStorage(system?.ram_total_mb)
           const ramAvailable = formatStorage(system?.ram_available_mb)
+          const batteryPercent = typeof battery?.percent === 'number'
+            ? `${Math.min(100, Math.max(0, Math.round(battery.percent)))}%`
+            : '—'
+          const charging = battery?.charging === undefined ? '—' : battery.charging ? 'Charging' : 'Not charging'
+          const networkLabel = [network?.type, network?.name].filter(Boolean).join(' · ') || '—'
+          const locationLabel = location
+            ? [location.area, location.city].filter(Boolean).join(', ')
+              || (typeof latitude === 'number' && typeof longitude === 'number' ? `${latitude}, ${longitude}` : '—')
+            : '—'
+          const appLabel = [
+            system?.app_version ? `v${system.app_version}` : null,
+            system?.model,
+            system?.android_version ? `Android ${system.android_version}` : null,
+          ].filter(Boolean).join(' · ') || '—'
           return <div key={deviceId ?? `${getDeviceName(device)}-${index}`} className="rounded-xl border border-zinc-800 bg-zinc-900/35 p-4">
             <div className="flex items-start justify-between"><div className="min-w-0"><h2 className="truncate text-sm font-medium">{getDeviceName(device)}</h2><p className="mt-1 text-xs capitalize text-zinc-500">{getDeviceType(device)}</p></div><DeviceStatusBadge device={device}/></div>
-            <div className="mt-3 flex items-center gap-1.5 text-[10px] text-zinc-500"><span className={`h-1.5 w-1.5 rounded-full ${device.status === 'online' ? 'bg-emerald-400' : 'bg-zinc-600'}`}/>{formatLastSeen(device.last_seen_at)}</div>
-            {typeof battery?.percent === 'number' && <div className="mt-4 rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-3"><div className="flex items-center justify-between text-[11px]"><span className="flex items-center gap-1.5 text-zinc-400"><Battery size={13}/>Battery</span><span className="font-medium text-zinc-200">{Math.min(100, Math.max(0, Math.round(battery.percent)))}% · {battery.charging ? 'Charging' : 'Discharging'}</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-800"><div className={`h-full rounded-full ${battery.percent <= 20 ? 'bg-amber-400' : 'bg-emerald-400'}`} style={{ width: `${Math.min(100, Math.max(0, battery.percent))}%` }}/></div></div>}
-            {(network || location || system) && <div className="mt-3 space-y-2 rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-3 text-[10px]">
-              {network && <div className="flex items-start gap-2"><Radio size={13} className="mt-0.5 shrink-0 text-sky-300"/><div><span className="text-zinc-300">{network.type || 'Network'}{network.name ? ` · ${network.name}` : ''}</span><span className="ml-1.5 text-zinc-600">{network.online === false ? 'Offline' : network.signal_percent !== undefined ? `${Math.round(network.signal_percent)}% signal` : 'Connected'}</span></div></div>}
-              {(location?.city || location?.area || hasCoordinates) && <div className="flex items-start gap-2"><MapPin size={13} className="mt-0.5 shrink-0 text-violet-300"/><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-zinc-300">{[location?.area, location?.city].filter(Boolean).join(', ') || `${latitude}, ${longitude}`}</span>{hasCoordinates && <a href={`https://maps.google.com/?q=${latitude},${longitude}`} target="_blank" rel="noreferrer" className="font-medium text-violet-300 hover:text-violet-200">View on Map</a>}</div></div>}
-              {(system?.model || system?.android_version || system?.app_version) && <div className="flex items-start gap-2"><Smartphone size={13} className="mt-0.5 shrink-0 text-zinc-500"/><span className="text-zinc-400">{[system.model, system.android_version ? `Android ${system.android_version}` : null, system.app_version ? `App ${system.app_version}` : null].filter(Boolean).join(' · ')}</span></div>}
-              {(storageTotal || storageFree || ramTotal || ramAvailable) && <div className="pl-5 text-zinc-500">{storageTotal && `Storage ${storageFree ? `${storageFree} free / ` : ''}${storageTotal}`}{storageTotal && (ramTotal || ramAvailable) ? ' · ' : ''}{(ramTotal || ramAvailable) && `RAM ${ramAvailable ? `${ramAvailable} available / ` : ''}${ramTotal ?? ''}`}</div>}
-            </div>}
+            <div className="mt-3 grid grid-cols-2 gap-2 text-[10px]">
+              <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-2.5">
+                <div className="flex items-center gap-1.5 text-zinc-500"><Battery size={13} className="text-emerald-300"/>Battery</div>
+                <p className="mt-1 text-zinc-200">{batteryPercent}<span className="ml-1 text-zinc-500">{charging}</span></p>
+                {typeof battery?.percent === 'number' && <div className="mt-2 h-1 overflow-hidden rounded-full bg-zinc-800"><div className={`h-full rounded-full ${battery.percent <= 20 ? 'bg-amber-400' : 'bg-emerald-400'}`} style={{ width: `${Math.min(100, Math.max(0, battery.percent))}%` }}/></div>}
+              </div>
+              <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-2.5">
+                <div className="flex items-center gap-1.5 text-zinc-500"><Radio size={13} className="text-sky-300"/>Network</div>
+                <p className="mt-1 break-words text-zinc-200">{networkLabel}</p>
+                {network?.signal_percent !== undefined && <p className="mt-0.5 text-zinc-500">{Math.round(network.signal_percent)}% signal</p>}
+              </div>
+              <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-2.5">
+                <div className="flex items-center gap-1.5 text-zinc-500"><MapPin size={13} className="text-violet-300"/>Location</div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-zinc-200"><span className="break-words">{locationLabel}</span>{hasCoordinates && <a href={`https://maps.google.com/?q=${latitude},${longitude}`} target="_blank" rel="noreferrer" className="font-medium text-violet-300 hover:text-violet-200">Map</a>}</div>
+              </div>
+              <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-2.5">
+                <div className="flex items-center gap-1.5 text-zinc-500"><Smartphone size={13} className="text-zinc-400"/>App / device</div>
+                <p className="mt-1 break-words text-zinc-200">{appLabel}</p>
+              </div>
+              <div className="col-span-2 rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-2.5">
+                <div className="flex items-center gap-1.5 text-zinc-500"><Clock3 size={13} className="text-amber-300"/>Last seen</div>
+                <p className="mt-1 text-zinc-200">{formatLastSeen(device.last_seen_at)}</p>
+              </div>
+            </div>
+            {(storageTotal || storageFree || ramTotal || ramAvailable) && <p className="mt-2 px-1 text-[10px] text-zinc-500">{storageTotal && `Storage ${storageFree ? `${storageFree} free / ` : ''}${storageTotal}`}{storageTotal && (ramTotal || ramAvailable) ? ' · ' : ''}{(ramTotal || ramAvailable) && `RAM ${ramAvailable ? `${ramAvailable} available / ` : ''}${ramTotal ?? ''}`}</p>}
             <div className="mt-4 flex flex-wrap gap-1">{capabilities.map(capability => <span key={capability} className="rounded-md bg-zinc-800 px-2 py-1 text-[10px] text-zinc-400">{capability}</span>)}</div>
             <button disabled={!deviceId} className="mt-4 flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-zinc-800 text-xs text-zinc-400 hover:border-violet-500/40 hover:text-violet-300 disabled:opacity-40"><Send size={13}/>Send test command</button>
           </div>
