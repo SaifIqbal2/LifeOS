@@ -23,7 +23,8 @@ interface FinanceSummary {
   bank_balance: number
   monthly_income: number
   monthly_expenses: number
-  task_status_counts: { received: number; in_progress: number; paid: number }
+  task_status_counts?: { received?: number; in_progress?: number; paid?: number }
+  task_counts?: { received?: number; in_progress?: number; paid?: number }
   balance_trend: { date: string; cash_balance: number; bank_balance: number }[]
 }
 
@@ -91,11 +92,14 @@ export function FinanceOverview({ demo }: { demo: boolean }) {
     }
   }, [demo, refreshKey])
 
-  const taskStatusData = useMemo(() => summary ? [
-    { name: 'Received', value: summary.task_status_counts.received },
-    { name: 'In progress', value: summary.task_status_counts.in_progress },
-    { name: 'Paid', value: summary.task_status_counts.paid },
-  ] : [], [summary])
+  const taskStatusData = useMemo(() => {
+    const counts = summary?.task_status_counts ?? summary?.task_counts ?? {}
+    return [
+      { name: 'Received', value: counts.received ?? 0 },
+      { name: 'In progress', value: counts.in_progress ?? 0 },
+      { name: 'Paid', value: counts.paid ?? 0 },
+    ]
+  }, [summary])
   const balanceData = summary?.balance_trend.slice(-range) ?? []
   const incomeExpenseData = summary ? [
     { name: 'This month', Income: summary.monthly_income, Expenses: summary.monthly_expenses },
